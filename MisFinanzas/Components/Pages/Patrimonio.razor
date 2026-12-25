@@ -1,0 +1,493 @@
+@page "/patrimonio"
+@implements IDisposable
+@inject ServicioPatrimonio servicioPatrimonio
+@inject ServicioCripto servicioCripto
+
+<PageTitle>Patrimonio · Mis Finanzas</PageTitle>
+
+<div class="cabecera">
+    <div>
+        <h1>Patrimonio</h1>
+        <p>@(fotoUltima == null ? "Sin datos todavía" : $"Última foto: {lstFotos[^1].dtFecha:dd 'de' MMMM 'de' yyyy} · la cartera fría, a precio de ahora")</p>
+    </div>
+    <div class="pastillas">
+        @foreach (var periodo in new[] { ("Todo", 0), ("2 años", 24), ("1 año", 12), ("6 meses", 6) })
+        {
+            <button class="pastilla @(iMesesPeriodo == periodo.Item2 ? "activa" : "")" @onclick="() => FuncionCambiarPeriodo(periodo.Item2)">@periodo.Item1</button>
+        }
+    </div>
+</div>
+
+@if (fotoUltima != null)
+{
+    <div class="rejilla cifras">
+        <div class="tarjeta cifra destacada tono-tuyo">
+            <div class="detalle" title="Todo lo que tienes, sin restar la deuda">Patrimonio bruto: <b>@Catalogo.FuncionEuros(fotoUltima.decActivos, false)</b></div>
+            <div class="etiqueta">Patrimonio neto</div>
+            <div class="numero">@Catalogo.FuncionEuros(fotoUltima.decNeto, false)</div>
+            <div class="detalle">@FuncionVariacion(fotoUltima.decNeto, fotoAnterior?.decNeto, "desde la última foto")</div>
+        </div>
+        <div class="tarjeta cifra">
+            <div class="etiqueta">Hace un año</div>
+            <div class="numero">@(fotoHaceUnAnio == null ? "—" : Catalogo.FuncionEuros(fotoHaceUnAnio.decNeto, false))</div>
+            <div class="detalle">@FuncionVariacion(fotoUltima.decNeto, fotoHaceUnAnio?.decNeto, "en un año")</div>
+        </div>
+        <div class="tarjeta cifra">
+            <div class="etiqueta">Dinero líquido</div>
+            <div class="numero">@Catalogo.FuncionEuros(fotoUltima.decLiquido, false)</div>
+            <div class="detalle">bancos, inversión y cripto</div>
+        </div>
+        <div class="tarjeta cifra">
+            <div class="etiqueta">Casa menos hipoteca</div>
+            <div class="numero">@Catalogo.FuncionEuros(fotoUltima.FuncionTotalTipo("inmueble") + fotoUltima.FuncionTotalTipo("deuda"), false)</div>
+            <div class="detalle">deuda pendiente @Catalogo.FuncionEuros(fotoUltima.decDeuda, false)</div>
+        </div>
+    </div>
+
+    <div class="tarjeta">
+        <h2>
+            Evolución
+            <span class="leyenda-series">
+                @foreach (var serie in lstSeriesDisponibles)
+                {
+                    <button class="@(setOcultas.Contains(serie.strNombre) ? "oculta" : "")" aria-pressed="@(setOcultas.Contains(serie.strNombre) ? "false" : "true")" title="Enseñar u ocultar" @onclick="() => FuncionAlternarSerie(serie.strNombre)">
+                        <i style="background:@serie.strColor"></i>@serie.strNombre
+                    </button>
+                }
+            </span>
+        </h2>
+        <GraficoLineas lstEtiquetas="lstEtiquetas" lstEtiquetasLargas="lstEtiquetasLargas" lstSeries="lstSeriesVisibles" iAncho="1160" iAlto="380" />
+    </div>
+
+    <div class="rejilla dos">
+        <div class="tarjeta">
+            <h2>Reparto hoy <small>sin contar la deuda</small></h2>
+            <GraficoReparto lstPuntos="lstReparto" />
+        </div>
+        <div class="tarjeta">
+            <h2>Cuentas <small>cambio desde el @lstFotos[^1].dtFecha.ToString("dd/MM/yyyy")</small></h2>
+            <div class="barras-h">
+                @{
+                    decimal decMayor = fotoUltima.lstLineas.Select(l => Math.Abs(l.decImporte)).DefaultIfEmpty(1).Max();
+                }
+                @foreach (LineaPatrimonio linea in fotoUltima.lstLineas.OrderByDescending(l => l.decImporte))
+                {
+                    LineaPatrimonio? lineaAntes = fotoAnterior?.lstLineas.FirstOrDefault(l => l.strCuenta == linea.strCuenta);
+                    <div class="barra-h">
+                        <div class="texto">
+                            <span class="etiqueta-cat"><i style="background:@Catalogo.dicTiposCuenta.GetValueOrDefault(linea.strTipo).strColor"></i>@linea.strCuenta</span>
+                            <span>
+                                @if (lineaAntes != null && lineaAntes.decImporte != linea.decImporte)
+                                {
+                                    <small class="@(linea.decImporte > lineaAntes.decImporte ? "sube" : "baja")">@(linea.decImporte > lineaAntes.decImporte ? "+" : "")@Catalogo.FuncionEuros(linea.decImporte - lineaAntes.decImporte, false)</small>
+                                }
+                                <b>@Catalogo.FuncionEuros(linea.decImporte, false)</b>
+                            </span>
+                        </div>
+                        <div class="pista"><div class="relleno" style="width:@FuncionPorcentaje(Math.Abs(linea.decImporte), decMayor)%;background:@Catalogo.dicTiposCuenta.GetValueOrDefault(linea.strTipo).strColor"></div></div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<div class="tarjeta">
+    <h2>
+        Cartera fría
+        <small>
+            @if (lstMonedas.Count > 0)
+            {
+                <b>@Catalogo.FuncionEuros(lstMonedas.Sum(m => m.decValor))</b>
+                <span> · precios de @(lstMonedas.Min(m => m.dtPrecio)?.ToString("dd/MM/yyyy HH:mm") ?? "—")</span>
+            }
+        </small>
+    </h2>
+    @if (lstMonedas.Any(m => m.decPrecio == null || m.dtPrecio < DateTime.Now.AddHours(-2)))
+    {
+        <div class="aviso" role="status">Ahora mismo no llegan precios nuevos: se usan los últimos guardados.</div>
+    }
+    @if (!string.IsNullOrEmpty(strAvisoCripto))
+    {
+        <div class="aviso" role="status">@strAvisoCripto</div>
+    }
+    <div class="tabla-scroll">
+        <table class="tabla">
+            <thead><tr><th>Moneda</th><th>Precio</th><th>24 h</th><th>Cantidad</th><th>Valor</th><th></th></tr></thead>
+            <tbody>
+                @foreach (MonedaCripto moneda in lstMonedas)
+                {
+                    <tr @key="moneda.iId">
+                        <td><b>@moneda.strNombre</b> <span class="nota">@moneda.strSimbolo</span></td>
+                        <td>@(moneda.decPrecio == null ? "—" : moneda.decPrecio < 1 ? moneda.decPrecio.Value.ToString("0.######") + " €" : Catalogo.FuncionEuros(moneda.decPrecio.Value))</td>
+                        <td class="@(moneda.decCambio24h >= 0 ? "sube" : "baja")">@(moneda.decCambio24h?.ToString("+0.00;-0.00"))%</td>
+                        <td><input class="celda" type="number" step="any" min="0"  aria-label="Cantidad de @moneda.strNombre" value="@moneda.decCantidad.ToString("0.##########", System.Globalization.CultureInfo.InvariantCulture)" @onchange="e => FuncionCambiarCantidad(moneda, e)" /></td>
+                        <td><b>@Catalogo.FuncionEuros(moneda.decValor)</b></td>
+                        <td><button class="boton-icono borrar" title="Quitar @moneda.strNombre" @onclick="() => FuncionBorrarMoneda(moneda)"><Icono strNombre="borrar" /></button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (lstSeriesCartera.Count > 0)
+    {
+        <div class="cabecera interior">
+            <div>
+                <b>Evolución de la cartera fría</b>
+                @* Comentario: en "5 años" y "Todo" no se enseña el porcentaje, porque contaría como subida lo que se ha ido metiendo. *@
+                @if (iDiasCartera == 0 || iDiasCartera > 730)
+                {
+                    <p>Desde el @dtCarteraInicio.ToString("dd/MM/yyyy") · máximo @Catalogo.FuncionEuros(decCarteraMaximo, false) el @dtCarteraMaximo.ToString("dd/MM/yyyy")</p>
+                }
+                else
+                {
+                    <p>@FuncionVariacion(decCarteraFin, decCarteraInicio, $"desde el {dtCarteraInicio:dd/MM/yyyy}")</p>
+                }
+            </div>
+            <div class="pastillas">
+                @foreach (var periodo in new[] { ("7 días", 7), ("1 mes", 30), ("3 meses", 91), ("6 meses", 182), ("1 año", 365), ("2 años", 730), ("5 años", 1826), ("Todo", 0) })
+                {
+                    <button class="pastilla @(iDiasCartera == periodo.Item2 ? "activa" : "")" @onclick="() => FuncionCambiarDiasCartera(periodo.Item2)">@periodo.Item1</button>
+                }
+            </div>
+        </div>
+        <GraficoLineas lstEtiquetas="lstEtiquetasCartera" lstEtiquetasLargas="lstEtiquetasLargasCartera" lstSeries="lstSeriesCartera" iAncho="1160" iAlto="300" bAjustarEscala="true" bRecuadro="true" />
+    }
+    <div class="formulario" >
+        <label class="campo"><span>Moneda nueva</span><input placeholder="Símbolo: SOL, ADA..." @bind="strMonedaNueva" /></label>
+        <label class="campo"><span>Cantidad</span><input type="number" step="any" min="0" @bind="decCantidadNueva" /></label>
+        <div class="botones"><button class="boton" @onclick="FuncionAnadirMoneda">Añadir moneda</button></div>
+    </div>
+    <p class="nota">Lo que tengas en una plataforma no va aquí: se apunta en su cuenta, más abajo. Los precios (CoinGecko) se actualizan solos cada 5 minutos con la página abierta.</p>
+</div>
+
+<div class="tarjeta">
+    <h2>@(fotoEditando.iId == 0 ? "Apuntar el patrimonio de hoy" : $"Cambiar la foto del {fotoEditando.dtFecha:dd/MM/yyyy}") <small>sale relleno con la última foto: cambia solo lo que se haya movido</small></h2>
+    @if (!string.IsNullOrEmpty(strAviso))
+    {
+        <div class="aviso" role="status">@strAviso</div>
+    }
+    <div class="formulario foto">
+        <label class="campo"><span>Fecha</span><input type="date" @bind="fotoEditando.dtFecha" @ref="refEditar" /></label>
+        <label class="campo"><span>Nota (opcional)</span><input @bind="fotoEditando.strNota" /></label>
+    </div>
+    <div class="tabla-scroll">
+        <table class="tabla">
+            <thead><tr><th>Cuenta</th><th class="izquierda">Tipo</th><th>Importe (€)</th><th></th></tr></thead>
+            <tbody>
+                @foreach (LineaPatrimonio linea in fotoEditando.lstLineas)
+                {
+                    <tr>
+                        <td><input class="celda" @bind="linea.strCuenta" placeholder="Nombre de la cuenta" /></td>
+                        <td class="izquierda">
+                            <select class="celda" @bind="linea.strTipo">
+                                @foreach (var tipo in Catalogo.dicTiposCuenta)
+                                {
+                                    <option value="@tipo.Key">@tipo.Value.strNombre</option>
+                                }
+                            </select>
+                        </td>
+                        <td><input class="celda" type="number" step="0.01"  @bind="linea.decImporte" /></td>
+                        <td><button class="boton-icono borrar" title="Quitar" @onclick="() => fotoEditando.lstLineas.Remove(linea)"><Icono strNombre="quitar" /></button></td>
+                    </tr>
+                }
+                <tr class="total">
+                    <td>Neto</td><td></td>
+                    <td>@Catalogo.FuncionEuros(fotoEditando.lstLineas.Sum(l => l.strTipo == "deuda" ? -Math.Abs(l.decImporte) : l.decImporte))</td><td></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="botones">
+        <button class="boton secundario" @onclick="() => fotoEditando.lstLineas.Add(new LineaPatrimonio())">Añadir cuenta</button>
+        <button class="boton" @onclick="FuncionGuardarFoto">Guardar foto</button>
+        @if (fotoEditando.iId != 0)
+        {
+            <button class="boton secundario" @onclick="FuncionNuevaFoto">Cancelar</button>
+        }
+    </div>
+    <p class="nota">La deuda (hipoteca, préstamos) se resta sola aunque la escribas en positivo.</p>
+</div>
+
+<div class="tarjeta">
+    <h2>Historial <small>@lstFotos.Count fotos</small></h2>
+    <div class="tabla-scroll">
+        <table class="tabla">
+            <thead><tr><th>Fecha</th><th>Bancos</th><th>Inversión</th><th>Cripto</th><th>Casa</th><th>Deuda</th><th>Neto</th><th>Cambio</th><th></th></tr></thead>
+            <tbody>
+                @for (int i = lstFotos.Count - 1; i >= 0; i--)
+                {
+                    FotoPatrimonio foto = lstFotos[i];
+                    decimal? decCambio = i > 0 ? foto.decNeto - lstFotos[i - 1].decNeto : null;
+                    <tr>
+                        <td>@foto.dtFecha.ToString("dd/MM/yyyy")</td>
+                        @foreach (string strTipo in new[] { "banco", "inversion", "cripto", "inmueble", "deuda" })
+                        {
+                            decimal decValor = foto.FuncionTotalTipo(strTipo);
+                            <td class="@(decValor == 0 ? "cero" : "")">@(decValor == 0 ? "—" : Catalogo.FuncionEuros(decValor, false))</td>
+                        }
+                        <td><b>@Catalogo.FuncionEuros(foto.decNeto, false)</b></td>
+                        <td class="@(decCambio > 0 ? "sube" : decCambio < 0 ? "baja" : "")">@(decCambio == null ? "" : (decCambio > 0 ? "+" : "") + Catalogo.FuncionEuros(decCambio.Value, false))</td>
+                        <td>
+                            <button class="boton-icono" title="Cambiar" @onclick="() => FuncionEditarFoto(foto)"><Icono strNombre="cambiar" /></button>
+                            <button class="boton-icono borrar" title="Borrar" @onclick="() => FuncionBorrarFoto(foto)"><Icono strNombre="borrar" /></button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    // Comentario: al cambiar algo se lleva el cursor (y la vista) a su formulario.
+    private ElementReference refEditar;
+    private List<FotoPatrimonio> lstFotos = new();
+    private List<MonedaCripto> lstMonedas = new();
+    private string strMonedaNueva = "";
+    private decimal decCantidadNueva;
+    private string strAvisoCripto = "";
+    private SortedDictionary<DateTime, decimal> dicHistoria = new();
+    private int iDiasCartera = 365;
+    private DateTime dtCarteraInicio;
+    private decimal decCarteraInicio;
+    private decimal decCarteraFin;
+    private DateTime dtCarteraMaximo;
+    private decimal decCarteraMaximo;
+    private List<string> lstEtiquetasCartera = new();
+    private List<string> lstEtiquetasLargasCartera = new();
+    private List<SerieGrafico> lstSeriesCartera = new();
+    private readonly CancellationTokenSource m_cancelar = new();
+    private FotoPatrimonio? fotoUltima;
+    private FotoPatrimonio? fotoAnterior;
+    private FotoPatrimonio? fotoHaceUnAnio;
+    private FotoPatrimonio fotoEditando = new();
+    private int iMesesPeriodo = 0;
+    private string strAviso = "";
+
+    private List<string> lstEtiquetas = new();
+    private List<string> lstEtiquetasLargas = new();
+    private List<SerieGrafico> lstSeriesDisponibles = new();
+    private HashSet<string> setOcultas = new() { "Deuda" };
+    private List<SerieGrafico> lstSeriesVisibles => lstSeriesDisponibles.Where(s => !setOcultas.Contains(s.strNombre)).ToList();
+    private List<PuntoGrafico> lstReparto = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        lstMonedas = await servicioCripto.FuncionActualizarAsync();
+        FuncionCargar();
+        FuncionNuevaFoto();
+    }
+
+    // Comentario: con la página abierta los precios se refrescan solos, sin tocar lo que se esté escribiendo.
+    // La historia de la cartera se pide después de pintar, para no retrasar la página.
+    protected override async Task OnAfterRenderAsync(bool bPrimera)
+    {
+        if (!bPrimera) return;
+        _ = FuncionRefrescarAsync();
+        dicHistoria = await servicioCripto.FuncionHistoriaAsync();
+        FuncionCargarCartera();
+        StateHasChanged();
+    }
+
+    // Comentario: gráfico de la cartera fría: las fotos de antes, el valor de cada día y, al final, el de ahora.
+    private void FuncionCargarCartera()
+    {
+        SortedDictionary<DateTime, decimal> dicValores = new(dicHistoria);
+        DateTime dtPrimerDia = dicHistoria.Count > 0 ? dicHistoria.Keys.First() : DateTime.Today;
+        foreach (FotoPatrimonio foto in lstFotos.Where(f => f.dtFecha.Date < dtPrimerDia))
+        {
+            LineaPatrimonio? linea = foto.lstLineas.FirstOrDefault(l => l.strCuenta.Equals(ServicioCripto.strCuenta, StringComparison.OrdinalIgnoreCase));
+            if (linea != null) dicValores[foto.dtFecha.Date] = linea.decImporte;
+        }
+        if (lstMonedas.Count > 0 && lstMonedas.All(m => m.decPrecio != null)) dicValores[DateTime.Today] = lstMonedas.Sum(m => m.decValor);
+        if (iDiasCartera > 0)
+            foreach (DateTime dtViejo in dicValores.Keys.Where(d => d < DateTime.Today.AddDays(-iDiasCartera)).ToList()) dicValores.Remove(dtViejo);
+
+        lstSeriesCartera = new();
+        if (dicValores.Count < 2) return;
+        dtCarteraInicio = dicValores.Keys.First();
+        decCarteraInicio = dicValores.Values.First();
+        decCarteraFin = dicValores.Values.Last();
+        (dtCarteraMaximo, decCarteraMaximo) = dicValores.MaxBy(d => d.Value);
+
+        // Comentario: como mucho unos 240 puntos, con el tiempo a escala. De cada tramo de días se queda el último valor.
+        int iDias = (dicValores.Keys.Last() - dtCarteraInicio).Days;
+        int iTramo = Math.Max(1, (int)Math.Ceiling(iDias / 240.0));
+        int iPuntos = iDias / iTramo + 1;
+        DateTime[] arrFechas = Enumerable.Range(0, iPuntos).Select(i => dicValores.Keys.Last().AddDays(-(iPuntos - 1 - i) * iTramo)).ToArray();
+        decimal?[] arrValores = new decimal?[iPuntos];
+        foreach (var dia in dicValores)
+        {
+            int iPunto = Math.Max(0, iPuntos - 1 - (dicValores.Keys.Last() - dia.Key).Days / iTramo);
+            arrValores[iPunto] = dia.Value;
+            arrFechas[iPunto] = dia.Key;
+        }
+        lstEtiquetasCartera = arrFechas.Select(d => d.ToString(iDias <= 100 ? "d MMM" : "MMM yy")).ToList();
+        lstEtiquetasLargasCartera = arrFechas.Select(d => d.ToString("dd/MM/yyyy")).ToList();
+        string strColor = decCarteraFin >= decCarteraInicio ? "var(--tuyo)" : "var(--sale)";
+        lstSeriesCartera.Add(new SerieGrafico("Cartera fría", strColor, arrValores.ToList(), true));
+    }
+
+    private void FuncionCambiarDiasCartera(int iDias)
+    {
+        iDiasCartera = iDias;
+        FuncionCargarCartera();
+    }
+
+    private async Task FuncionRefrescarAsync()
+    {
+        using PeriodicTimer reloj = new(TimeSpan.FromMinutes(5));
+        try
+        {
+            while (await reloj.WaitForNextTickAsync(m_cancelar.Token))
+            {
+                List<MonedaCripto> lstNuevas = await servicioCripto.FuncionActualizarAsync();
+                SortedDictionary<DateTime, decimal> dicNueva = await servicioCripto.FuncionHistoriaAsync();
+                await InvokeAsync(() => { lstMonedas = lstNuevas; dicHistoria = dicNueva; FuncionCargar(); FuncionCargarCartera(); StateHasChanged(); });
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    public void Dispose() => m_cancelar.Cancel();
+
+    private void FuncionCambiarCantidad(MonedaCripto moneda, ChangeEventArgs e)
+    {
+        if (!decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out decimal decCantidad) || decCantidad < 0)
+        {
+            strAvisoCripto = "Esa cantidad no es válida.";
+            return;
+        }
+        moneda.decCantidad = decCantidad;
+        servicioCripto.FuncionCambiarCantidad(moneda);
+        strAvisoCripto = $"Cantidad de {moneda.strNombre} guardada.";
+        FuncionTrasCambiarCartera();
+    }
+
+    private async Task FuncionAnadirMoneda()
+    {
+        if (string.IsNullOrWhiteSpace(strMonedaNueva) || decCantidadNueva <= 0)
+        {
+            strAvisoCripto = "Pon la moneda y una cantidad mayor que cero.";
+            return;
+        }
+        strAvisoCripto = await servicioCripto.FuncionAnadirAsync(strMonedaNueva, decCantidadNueva);
+        if (strAvisoCripto.StartsWith("Añadida")) { strMonedaNueva = ""; decCantidadNueva = 0; }
+        FuncionTrasCambiarCartera();
+    }
+
+    private void FuncionBorrarMoneda(MonedaCripto moneda)
+    {
+        servicioCripto.FuncionBorrar(moneda.iId);
+        strAvisoCripto = $"{moneda.strNombre} quitada de la cartera.";
+        FuncionTrasCambiarCartera();
+    }
+
+    private void FuncionTrasCambiarCartera()
+    {
+        lstMonedas = servicioCripto.FuncionObtener();
+        FuncionCargar();
+        FuncionCargarCartera();
+        // Comentario: en la foto que se está escribiendo sólo se cambia la línea de la cartera, no el resto.
+        LineaPatrimonio? linea = fotoEditando.lstLineas.FirstOrDefault(l => l.strCuenta == ServicioCripto.strCuenta);
+        if (fotoEditando.iId == 0 && linea != null && lstMonedas.All(m => m.decPrecio != null))
+            linea.decImporte = Math.Round(lstMonedas.Sum(m => m.decValor), 2);
+    }
+
+    private void FuncionCargar()
+    {
+        lstFotos = servicioPatrimonio.FuncionFotos();
+        // Comentario: fotoUltima es la última foto guardada con la cartera fría a precio de ahora.
+        fotoAnterior = lstFotos.LastOrDefault();
+        fotoUltima = fotoAnterior == null ? null : ServicioCripto.FuncionPonerAlDia(fotoAnterior, lstMonedas);
+        fotoHaceUnAnio = fotoUltima == null ? null : lstFotos.LastOrDefault(f => f.dtFecha <= fotoUltima.dtFecha.AddYears(-1));
+
+        // Comentario: fotos del periodo elegido. Si hay varias el mismo día se queda la última.
+        List<FotoPatrimonio> lstPeriodo = lstFotos.Concat(fotoUltima == null ? [] : [fotoUltima])
+            .Where(f => iMesesPeriodo == 0 || fotoUltima == null || f.dtFecha >= fotoUltima.dtFecha.AddMonths(-iMesesPeriodo))
+            .GroupBy(f => f.dtFecha).Select(g => g.Last()).ToList();
+        lstEtiquetas = lstPeriodo.Select(f => f.dtFecha.ToString("MMM yy")).ToList();
+        lstEtiquetasLargas = lstPeriodo.Select(f => f.dtFecha.ToString("dd/MM/yyyy")).ToList();
+        lstSeriesDisponibles = new()
+        {
+            new SerieGrafico("Neto", "var(--tuyo)", lstPeriodo.Select(f => (decimal?)f.decNeto).ToList(), true),
+            new SerieGrafico("Líquido", "var(--agua)", lstPeriodo.Select(f => (decimal?)f.decLiquido).ToList()),
+            new SerieGrafico("Inversión", "var(--aparta)", lstPeriodo.Select(f => FuncionNuloSiCero(f.FuncionTotalTipo("inversion"))).ToList()),
+            new SerieGrafico("Cripto", "var(--cripto)", lstPeriodo.Select(f => FuncionNuloSiCero(f.FuncionTotalTipo("cripto"))).ToList()),
+            new SerieGrafico("Casa", "var(--casa)", lstPeriodo.Select(f => FuncionNuloSiCero(f.FuncionTotalTipo("inmueble"))).ToList()),
+            new SerieGrafico("Deuda", "var(--debe)", lstPeriodo.Select(f => FuncionNuloSiCero(f.FuncionTotalTipo("deuda"))).ToList()),
+        };
+        lstSeriesDisponibles = lstSeriesDisponibles.Where(s => s.lstValores.Any(v => v != null)).ToList();
+
+        lstReparto = fotoUltima == null ? new() : Catalogo.dicTiposCuenta.Where(t => t.Key != "deuda")
+            .Select(t => new PuntoGrafico(t.Value.strNombre, fotoUltima.FuncionTotalTipo(t.Key), t.Value.strColor)).ToList();
+    }
+
+    private static decimal? FuncionNuloSiCero(decimal decValor) => decValor == 0 ? null : decValor;
+    private static string FuncionPorcentaje(decimal decValor, decimal decMayor) =>
+        (decMayor == 0 ? 0 : decValor / decMayor * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    private MarkupString FuncionVariacion(decimal decAhora, decimal? decAntes, string strTexto)
+    {
+        if (decAntes == null || decAntes == 0) return new MarkupString("");
+        decimal decDif = decAhora - decAntes.Value;
+        string strClase = decDif >= 0 ? "sube" : "baja";
+        string strSigno = decDif >= 0 ? "+" : "";
+        decimal decPorc = Math.Round(decDif / Math.Abs(decAntes.Value) * 100, 1);
+        return new MarkupString($"<span class=\"{strClase}\">{strSigno}{Catalogo.FuncionEuros(decDif, false)} ({strSigno}{decPorc}%)</span> {strTexto}");
+    }
+
+    private void FuncionCambiarPeriodo(int iMeses)
+    {
+        iMesesPeriodo = iMeses;
+        FuncionCargar();
+    }
+
+    private void FuncionAlternarSerie(string strNombre)
+    {
+        if (!setOcultas.Remove(strNombre)) setOcultas.Add(strNombre);
+    }
+
+    // Comentario: la foto nueva sale con las cuentas e importes de la última, con fecha de hoy.
+    private void FuncionNuevaFoto()
+    {
+        fotoEditando = new FotoPatrimonio
+        {
+            dtFecha = DateTime.Today,
+            lstLineas = fotoUltima?.lstLineas.Select(l => new LineaPatrimonio { strCuenta = l.strCuenta, strTipo = l.strTipo, decImporte = l.decImporte }).ToList() ?? new(),
+        };
+        if (fotoEditando.lstLineas.Count == 0) fotoEditando.lstLineas.Add(new LineaPatrimonio());
+    }
+
+    private async Task FuncionEditarFoto(FotoPatrimonio foto)
+    {
+        fotoEditando = new FotoPatrimonio
+        {
+            iId = foto.iId, dtFecha = foto.dtFecha, strNota = foto.strNota,
+            lstLineas = foto.lstLineas.Select(l => new LineaPatrimonio { strCuenta = l.strCuenta, strTipo = l.strTipo, decImporte = l.decImporte }).ToList(),
+        };
+        strAviso = "";
+        await refEditar.FocusAsync();
+    }
+
+    private void FuncionGuardarFoto()
+    {
+        if (!fotoEditando.lstLineas.Any(l => !string.IsNullOrWhiteSpace(l.strCuenta)))
+        {
+            strAviso = "Añade al menos una cuenta.";
+            return;
+        }
+        servicioPatrimonio.FuncionGuardarFoto(fotoEditando);
+        strAviso = $"Foto del {fotoEditando.dtFecha:dd/MM/yyyy} guardada.";
+        FuncionCargar();
+        FuncionNuevaFoto();
+    }
+
+    private void FuncionBorrarFoto(FotoPatrimonio foto)
+    {
+        servicioPatrimonio.FuncionBorrarFoto(foto.iId);
+        strAviso = $"Foto del {foto.dtFecha:dd/MM/yyyy} borrada.";
+        FuncionCargar();
+    }
+}

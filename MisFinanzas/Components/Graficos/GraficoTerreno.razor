@@ -1,0 +1,124 @@
+@* Comentario: El patrimonio como un terreno que se va levantando con el tiempo. Cada capa es de lo que está hecho:
+   bancos, inversión, cripto y la parte de la casa ya pagada. La suma de las capas es el patrimonio neto.
+   El dibujo se estira a lo ancho y los textos van en HTML encima, así se leen igual en el PC y en el móvil. *@
+@using MisFinanzas.Modelos
+
+@if (lstPuntos.Count > 1)
+{
+    <div class="terreno" role="img" aria-label="@FuncionResumen()">
+        <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+            @foreach (Capa capa in lstCapas)
+            {
+                <path d="@FuncionArea(capa)" style="fill:@capa.strColor" />
+            }
+            <path d="@FuncionLinea()" class="cima" />
+        </svg>
+
+        @* Una marca al empezar cada año *@
+        @foreach (DateTime dtAnio in lstCambiosAnio)
+        {
+            <div class="anio" style="left:@P(FuncionX(dtAnio))"><span>@dtAnio.Year</span></div>
+        }
+
+        @* El nombre de cada capa, dentro de ella y a la derecha del todo. Si es muy fina no cabe y no se pone. *@
+        @foreach (Capa capa in lstCapas.Where(c => c.arrTecho[^1] - c.arrSuelo[^1] > 5.5))
+        {
+            <div class="capa" style="bottom:@P(FuncionMedia(capa))">@capa.strNombre <b>@Catalogo.FuncionEuros(capa.decUltimo, false)</b></div>
+        }
+
+        @* Franjas para pasar el ratón: una por foto *@
+        @for (int i = 0; i < lstPuntos.Count; i++)
+        {
+            FotoPatrimonio foto = lstPuntos[i];
+            double dDesde = i == 0 ? 0 : (FuncionX(lstPuntos[i - 1].dtFecha) + FuncionX(foto.dtFecha)) / 2;
+            double dHasta = i == lstPuntos.Count - 1 ? 100 : (FuncionX(foto.dtFecha) + FuncionX(lstPuntos[i + 1].dtFecha)) / 2;
+            <div class="franja @(FuncionX(foto.dtFecha) > 55 ? "a-la-izquierda" : "")" style="left:@P(dDesde);width:@P(dHasta - dDesde);--p:@F(dDesde / 100)">
+                <div class="globo">
+                    <span>@foto.dtFecha.ToString("dd/MM/yyyy")</span>
+                    <strong>@Catalogo.FuncionEuros(foto.decNeto, false)</strong>
+                    @foreach (Capa capa in lstCapas.AsEnumerable().Reverse())
+                    {
+                        <span class="linea"><i style="background:@capa.strColor"></i>@capa.strNombre <b>@Catalogo.FuncionEuros(capa.arrValores[i], false)</b></span>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+    <div class="terreno-leyenda">
+        @foreach (Capa capa in lstCapas)
+        {
+            <span><i style="background:@capa.strColor"></i>@capa.strNombre <b>@Catalogo.FuncionEuros(capa.decUltimo, false)</b></span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public List<FotoPatrimonio> lstFotos { get; set; } = new();
+
+    private record Capa(string strNombre, string strColor, decimal[] arrValores, double[] arrSuelo, double[] arrTecho, decimal decUltimo);
+    private List<FotoPatrimonio> lstPuntos = new();
+    private List<Capa> lstCapas = new();
+    private List<DateTime> lstCambiosAnio = new();
+    private double dMaximo = 1;
+
+    protected override void OnParametersSet()
+    {
+        lstPuntos = lstFotos.OrderBy(f => f.dtFecha).ToList();
+        lstCapas = new();
+        if (lstPuntos.Count < 2) return;
+        (string strNombre, string strColor, Func<FotoPatrimonio, decimal> funcionValor)[] arrTipos =
+        {
+            ("Bancos", "var(--capa-bancos)", f => f.FuncionTotalTipo("banco")),
+            ("Inversión", "var(--capa-inversion)", f => f.FuncionTotalTipo("inversion")),
+            ("Cripto", "var(--capa-cripto)", f => f.FuncionTotalTipo("cripto")),
+            ("Casa, sin la deuda", "var(--capa-casa)", f => f.FuncionTotalTipo("inmueble") + f.FuncionTotalTipo("deuda")),
+        };
+        // Comentario: si alguna capa sale negativa (se debe más de lo que vale la casa) se pinta solo el neto.
+        if (lstPuntos.Any(f => arrTipos.Any(t => t.funcionValor(f) < 0)))
+            arrTipos = new (string, string, Func<FotoPatrimonio, decimal>)[] { ("Patrimonio neto", "var(--capa-casa)", f => Math.Max(0, f.decNeto)) };
+
+        dMaximo = Math.Max(1, (double)lstPuntos.Max(f => arrTipos.Sum(t => t.funcionValor(f))));
+        double[] arrSuelo = new double[lstPuntos.Count];
+        foreach (var tipo in arrTipos)
+        {
+            decimal[] arrValores = lstPuntos.Select(tipo.funcionValor).ToArray();
+            if (arrValores.All(v => v == 0)) continue;
+            double[] arrTecho = arrSuelo.Select((d, i) => d + (double)arrValores[i] / dMaximo * 100).ToArray();
+            lstCapas.Add(new Capa(tipo.strNombre, tipo.strColor, arrValores, arrSuelo, arrTecho, arrValores[^1]));
+            arrSuelo = arrTecho;
+        }
+        lstCambiosAnio = Enumerable.Range(lstPuntos[0].dtFecha.Year + 1, Math.Max(0, lstPuntos[^1].dtFecha.Year - lstPuntos[0].dtFecha.Year))
+            .Select(a => new DateTime(a, 1, 1)).ToList();
+        // Comentario: con muchos años se marcan solo algunos, para que no se pisen.
+        int iCada = (int)Math.Ceiling(lstCambiosAnio.Count / 6.0);
+        if (iCada > 1) lstCambiosAnio = lstCambiosAnio.Where((_, i) => (lstCambiosAnio.Count - 1 - i) % iCada == 0).ToList();
+    }
+
+    // Comentario: posición a lo ancho (0 a 100) según la fecha, con el tiempo a escala.
+    private double FuncionX(DateTime dtFecha)
+    {
+        double dTotal = (lstPuntos[^1].dtFecha - lstPuntos[0].dtFecha).TotalDays;
+        return dTotal <= 0 ? 0 : Math.Clamp((dtFecha - lstPuntos[0].dtFecha).TotalDays / dTotal * 100, 0, 100);
+    }
+
+    private string FuncionArea(Capa capa)
+    {
+        string strTecho = string.Join(" ", capa.arrTecho.Select((d, i) => $"{(i == 0 ? "M" : "L")}{FuncionPunto(i, d)}"));
+        string strSuelo = string.Join(" ", Enumerable.Range(0, capa.arrSuelo.Length).Reverse().Select(i => $"L{FuncionPunto(i, capa.arrSuelo[i])}"));
+        return $"{strTecho} {strSuelo} Z";
+    }
+
+    private string FuncionLinea() => lstCapas.Count == 0 ? ""
+        : string.Join(" ", lstCapas[^1].arrTecho.Select((d, i) => $"{(i == 0 ? "M" : "L")}{FuncionPunto(i, d)}"));
+
+    private string FuncionPunto(int i, double dAltura) => $"{F(FuncionX(lstPuntos[i].dtFecha) * 10)},{F(100 - dAltura)}";
+
+    // Comentario: altura a la que va el nombre de una capa: el centro de sus últimos meses, que es donde cae el texto.
+    private static double FuncionMedia(Capa capa) => (capa.arrTecho.TakeLast(4).Average() + capa.arrSuelo.TakeLast(4).Average()) / 2;
+
+    private string FuncionResumen() =>
+        $"Patrimonio neto: de {Catalogo.FuncionEuros(lstPuntos[0].decNeto, false)} el {lstPuntos[0].dtFecha:dd/MM/yyyy} a {Catalogo.FuncionEuros(lstPuntos[^1].decNeto, false)} el {lstPuntos[^1].dtFecha:dd/MM/yyyy}";
+
+    private static string P(double dValor) => F(dValor) + "%";
+    private static string F(double dValor) => dValor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

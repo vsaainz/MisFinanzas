@@ -1,0 +1,20 @@
+# Compilación
+bin/
+obj/
+.vs/
+*.user
+
+# Clave de la base de datos (usar appsettings.ejemplo.json como plantilla)
+appsettings.json
+appsettings.*.json
+!appsettings.ejemplo.json
+
+# Datos de quien la usa: base de datos, Excel y notas
+mysql3308/
+Excel/
+Importar/
+NOTAS_PRIVADAS.md
+*.xlsx
+*.zip
+*.log
+*.err

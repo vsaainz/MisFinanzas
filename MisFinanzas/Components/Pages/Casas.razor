@@ -1,0 +1,182 @@
+@page "/casa"
+@inject ServicioPatrimonio servicioPatrimonio
+
+<PageTitle>Compra de casas · Mis Finanzas</PageTitle>
+
+<div class="cabecera">
+    <div>
+        <h1>Casas</h1>
+        <p>Notaría, tasación, reforma, muebles... todo lo pagado en cada una</p>
+    </div>
+    <div class="pastillas">
+        @foreach (Casa casa in lstCasas)
+        {
+            <button class="pastilla @(casa.iId == casaActual.iId ? "activa" : "")" @onclick="() => FuncionElegirCasa(casa)">@casa.strNombre</button>
+        }
+        <button class="pastilla" @onclick="() => FuncionEditarCasa(new Casa())"><Icono strNombre="mas" /> Añadir casa</button>
+    </div>
+</div>
+
+@if (casaEditando != null)
+{
+    <div class="tarjeta">
+        <h2>@(casaEditando.iId == 0 ? "Casa nueva" : "Cambiar el nombre")</h2>
+        <div class="formulario">
+            <label class="campo"><span>Nombre de la casa</span><input placeholder="Ej.: Casa Calle Mayor" @bind="casaEditando.strNombre" /></label>
+            <div class="botones">
+                <button class="boton" @onclick="FuncionGuardarCasa">Guardar casa</button>
+                <button class="boton secundario" @onclick="() => casaEditando = null">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="rejilla cifras">
+    <div class="tarjeta cifra destacada tono-casa">
+        <div class="etiqueta">Total gastado</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstGastos.Sum(g => g.decImporte))</div>
+        <div class="detalle">@lstGastos.Count pagos@(lstCasas.Count > 1 ? $" · {Catalogo.FuncionEuros(lstTodos.Sum(g => g.decImporte))} entre todas las casas" : "")</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">El pago más grande</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstGastos.Select(g => g.decImporte).DefaultIfEmpty(0).Max())</div>
+        <div class="detalle">@(lstGastos.OrderByDescending(g => g.decImporte).FirstOrDefault()?.strConcepto)</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">Pago medio</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstGastos.Count == 0 ? 0 : lstGastos.Average(g => g.decImporte))</div>
+    </div>
+</div>
+
+<div class="rejilla dos">
+    <div class="tarjeta">
+        <h2>
+            @casaActual.strNombre
+            <small>
+                <button class="boton-icono" title="Cambiar el nombre de la casa" @onclick="() => FuncionEditarCasa(casaActual)"><Icono strNombre="cambiar" /></button>
+                @if (lstGastos.Count == 0 && lstCasas.Count > 1)
+                {
+                    <button class="boton-icono borrar" title="Borrar esta casa" @onclick="FuncionBorrarCasa"><Icono strNombre="borrar" /></button>
+                }
+            </small>
+        </h2>
+        @if (!string.IsNullOrEmpty(strAviso))
+        {
+            <div class="aviso" role="status">@strAviso</div>
+        }
+        <div class="formulario casa">
+            <label class="campo"><span>Concepto</span><input placeholder="Ej.: Electricista" @bind="gastoEditando.strConcepto" /></label>
+            <label class="campo"><span>Importe (€)</span><input type="number" step="0.01" @bind="gastoEditando.decImporte" @ref="refEditar" /></label>
+            <div class="botones">
+                <button class="boton" @onclick="FuncionGuardar">@(gastoEditando.iId == 0 ? "Añadir" : "Guardar")</button>
+                @if (gastoEditando.iId != 0)
+                {
+                    <button class="boton secundario" @onclick="() => gastoEditando = new()">Cancelar</button>
+                }
+            </div>
+        </div>
+        <div class="lista">
+            @foreach (GastoCasa gasto in lstGastos.AsEnumerable().Reverse())
+            {
+                <div class="fila sin-dia">
+                    <div class="concepto"><b>@gasto.strConcepto</b></div>
+                    <div class="importe">@Catalogo.FuncionEuros(gasto.decImporte)</div>
+                    <div class="acciones">
+                        <button class="boton-icono" title="Cambiar" @onclick="() => FuncionEditar(gasto)"><Icono strNombre="cambiar" /></button>
+                        <button class="boton-icono borrar" title="Borrar" @onclick="() => FuncionBorrar(gasto)"><Icono strNombre="borrar" /></button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+    <div class="tarjeta">
+        <h2>Los 12 más grandes</h2>
+        <div class="barras-h">
+            @{
+                decimal decMayor = lstGastos.Select(g => g.decImporte).DefaultIfEmpty(1).Max();
+            }
+            @foreach (GastoCasa gasto in lstGastos.OrderByDescending(g => g.decImporte).Take(12))
+            {
+                <div class="barra-h">
+                    <div class="texto"><span>@gasto.strConcepto</span><b>@Catalogo.FuncionEuros(gasto.decImporte, false)</b></div>
+                    <div class="pista"><div class="relleno" style="width:@((gasto.decImporte / decMayor * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%;background:var(--casa)"></div></div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // Comentario: al cambiar algo se lleva el cursor (y la vista) a su formulario.
+    private ElementReference refEditar;
+    private List<Casa> lstCasas = new();
+    private Casa casaActual = new();
+    private Casa? casaEditando;
+    private List<GastoCasa> lstTodos = new();
+    private List<GastoCasa> lstGastos = new();
+    private GastoCasa gastoEditando = new();
+    private string strAviso = "";
+
+    protected override void OnInitialized() => FuncionCargar();
+
+    // Comentario: Lee las casas y deja a la vista los pagos de la elegida (la primera al entrar).
+    private void FuncionCargar()
+    {
+        lstCasas = servicioPatrimonio.FuncionCasas();
+        casaActual = lstCasas.FirstOrDefault(c => c.iId == casaActual.iId) ?? lstCasas.FirstOrDefault() ?? new();
+        lstTodos = servicioPatrimonio.FuncionGastosCasa();
+        lstGastos = lstTodos.Where(g => g.iCasaId == casaActual.iId).ToList();
+    }
+
+    private void FuncionElegirCasa(Casa casa)
+    {
+        casaActual = casa;
+        casaEditando = null;
+        gastoEditando = new();
+        strAviso = "";
+        FuncionCargar();
+    }
+
+    private void FuncionEditarCasa(Casa casa) => casaEditando = new Casa { iId = casa.iId, strNombre = casa.strNombre };
+
+    private void FuncionGuardarCasa()
+    {
+        if (casaEditando == null || string.IsNullOrWhiteSpace(casaEditando.strNombre)) return;
+        servicioPatrimonio.FuncionGuardarCasa(casaEditando);
+        FuncionElegirCasa(casaEditando);
+    }
+
+    private void FuncionBorrarCasa()
+    {
+        servicioPatrimonio.FuncionBorrarCasa(casaActual.iId);
+        FuncionElegirCasa(new Casa());
+    }
+
+    private async Task FuncionEditar(GastoCasa gasto)
+    {
+        gastoEditando = new GastoCasa { iId = gasto.iId, strConcepto = gasto.strConcepto, decImporte = gasto.decImporte };
+        strAviso = "";
+        await refEditar.FocusAsync();
+    }
+
+    private void FuncionGuardar()
+    {
+        if (string.IsNullOrWhiteSpace(gastoEditando.strConcepto) || gastoEditando.decImporte <= 0)
+        {
+            strAviso = "Pon un concepto y un importe.";
+            return;
+        }
+        if (gastoEditando.iId == 0) gastoEditando.iCasaId = casaActual.iId;
+        servicioPatrimonio.FuncionGuardarGastoCasa(gastoEditando);
+        strAviso = $"Guardado: {gastoEditando.strConcepto}";
+        gastoEditando = new();
+        FuncionCargar();
+    }
+
+    private void FuncionBorrar(GastoCasa gasto)
+    {
+        servicioPatrimonio.FuncionBorrarGastoCasa(gasto.iId);
+        strAviso = $"Borrado: {gasto.strConcepto}";
+        FuncionCargar();
+    }
+}

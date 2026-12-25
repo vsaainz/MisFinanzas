@@ -1,0 +1,42 @@
+@* Comentario: En qué se reparte un total, de más a menos. Cada fila lleva su nombre, su barra y su cantidad.
+   Si se pasa AlPulsar, las filas son botones y pulsar una la marca (recibe su etiqueta). *@
+@using MisFinanzas.Modelos
+
+<ul class="reparto">
+    @{
+        List<PuntoGrafico> lstOrdenados = lstPuntos.Where(p => p.decValor > 0).OrderByDescending(p => p.decValor).ToList();
+        decimal decTotal = lstOrdenados.Sum(p => p.decValor);
+    }
+    @foreach (PuntoGrafico punto in lstOrdenados)
+    {
+        bool bMarcado = strSeleccionado == punto.strEtiqueta;
+        <li class="@(bMarcado ? "marcada" : "") @(!bMarcado && !string.IsNullOrEmpty(strSeleccionado) ? "apagada" : "")">
+            @if (AlPulsar.HasDelegate)
+            {
+                <button aria-pressed="@(bMarcado ? "true" : "false")" @onclick="() => AlPulsar.InvokeAsync(punto.strEtiqueta)">@FuncionFila(punto, decTotal, lstOrdenados[0].decValor)</button>
+            }
+            else
+            {
+                <div>@FuncionFila(punto, decTotal, lstOrdenados[0].decValor)</div>
+            }
+        </li>
+    }
+</ul>
+@if (lstOrdenados.Count == 0)
+{
+    <div class="vacio">Todavía no hay nada que repartir.</div>
+}
+
+@code {
+    [Parameter] public List<PuntoGrafico> lstPuntos { get; set; } = new();
+    [Parameter] public string strSeleccionado { get; set; } = "";
+    [Parameter] public EventCallback<string> AlPulsar { get; set; }
+
+    private RenderFragment FuncionFila(PuntoGrafico punto, decimal decTotal, decimal decMayor) => __builder =>
+    {
+        <span class="nombre">@punto.strEtiqueta</span>
+        <small>@Math.Round(punto.decValor / decTotal * 100) %</small>
+        <b>@Catalogo.FuncionEuros(punto.decValor, false)</b>
+        <i style="width:@((punto.decValor / decMayor * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%;background:@punto.strColor"></i>
+    };
+}

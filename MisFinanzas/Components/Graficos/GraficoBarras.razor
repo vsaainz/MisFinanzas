@@ -1,0 +1,161 @@
+@* Comentario: Gráfico de barras en SVG. Con varias series las barras se apilan.
+   Cada barra se puede pulsar (AlPulsar recibe el índice de la etiqueta) y al pasar el ratón enseña sus valores.
+   Se dibuja dos veces, ancho y estrecho, y el CSS enseña el que toca: así la letra se lee también en el móvil. *@
+@using MisFinanzas.Modelos
+
+<div class="marco-grafico">
+@foreach (int iUnAncho in new[] { iAncho, iAnchoEstrecho })
+{
+    iAnchoActual = iUnAncho;
+    <svg class="grafico @(iUnAncho == iAnchoEstrecho ? "estrecho" : "ancho")" viewBox="0 0 @iAnchoActual @iAltoActual" role="group" aria-label="Gráfico de barras">
+        @for (int i = 0; i <= 2; i++)
+        {
+            double dY = iArriba + dAltoUtil - dAltoUtil * i / 2.0;
+            <line x1="@iIzquierda" x2="@iAnchoActual" y1="@F(dY)" y2="@F(dY)" class="guia @(i == 0 ? "suelo" : "")" />
+            <g><text x="@(iIzquierda - 8)" y="@F(dY + 4)" text-anchor="end" class="eje">@FuncionGuia(decMaximo * i / 2)</text></g>
+        }
+
+        @for (int iIndice = 0; iIndice < lstEtiquetas.Count; iIndice++)
+        {
+            double dX = iIzquierda + dHueco * iIndice + dHueco * 0.14;
+            double dAnchoBarra = dHueco * 0.72;
+            double dBase = iArriba + dAltoUtil;
+            decimal decTotalBarra = lstSeries.Sum(s => FuncionValor(s, iIndice));
+            bool bApagada = iSeleccionado >= 0 && iSeleccionado != iIndice;
+
+            <g class="barra @(bApagada ? "apagada" : "")">
+                @for (int iSerie = 0; iSerie < lstSeries.Count; iSerie++)
+                {
+                    decimal decValor = FuncionValor(lstSeries[iSerie], iIndice);
+                    if (decValor <= 0) continue;
+                    double dAltoBarra = decMaximo == 0 ? 0 : (double)(decValor / decMaximo) * dAltoUtil;
+                    // Comentario: agrupadas = una barra al lado de otra; si no, apiladas una encima de otra.
+                    double dXBarra = bAgrupadas ? dX + dAnchoBarra / lstSeries.Count * iSerie : dX;
+                    double dAnchoSerie = bAgrupadas ? dAnchoBarra / lstSeries.Count - 1.5 : dAnchoBarra;
+                    double dY = bAgrupadas ? iArriba + dAltoUtil - dAltoBarra : (dBase -= dAltoBarra);
+                    <rect x="@F(dXBarra)" y="@F(dY)" width="@F(dAnchoSerie)" height="@F(Math.Max(dAltoBarra - (bAgrupadas ? 0 : 1.5), 0.8))" rx="1.5" style="fill:@lstSeries[iSerie].strColor" />
+                }
+                @if (bMostrarTotales && decTotalBarra > 0 && dHueco >= 25)
+                {
+                    <g><text x="@F(dX + dAnchoBarra / 2)" y="@F(dBase - 6)" text-anchor="middle" class="valor">@FuncionCorto(decTotalBarra)</text></g>
+                }
+                @if (FuncionMostrarEtiqueta(iIndice))
+                {
+                    <g><text x="@F(dX + dAnchoBarra / 2)" y="@(iAltoActual - 8)" text-anchor="middle" class="eje">@lstEtiquetas[iIndice]</text></g>
+                }
+            </g>
+        }
+
+        @* Comentario: van después de todas las barras para que el recuadro con los valores quede siempre encima. *@
+        @for (int iIndice = 0; iIndice < lstEtiquetas.Count; iIndice++)
+        {
+            int iCopia = iIndice;
+            List<SerieGrafico> lstConValor = lstSeries.Where(s => FuncionValor(s, iCopia) > 0).ToList();
+            bool bPulsable = AlPulsar.HasDelegate;
+            int iAnchoCaja = 178;
+            int iAltoCaja = 32 + 19 * Math.Max(1, lstConValor.Count);
+            double dCajaX = Math.Clamp(iIzquierda + dHueco * (iIndice + 0.5) - iAnchoCaja / 2.0, 0, iAnchoActual - iAnchoCaja);
+            <g class="zona @(bPulsable ? "pulsable" : "")" tabindex="@(bPulsable ? "0" : null)" role="@(bPulsable ? "button" : null)"
+               aria-label="@($"{lstEtiquetas[iIndice]}: {string.Join(", ", lstConValor.Select(s => $"{s.strNombre} {Catalogo.FuncionEuros(FuncionValor(s, iCopia))}"))}")"
+               @onclick="() => FuncionPulsar(iCopia)" @onkeydown="e => FuncionTecla(e, iCopia)">
+                <rect class="toque" x="@F(iIzquierda + dHueco * iIndice)" y="@(iArriba - 14)" width="@F(dHueco)" height="@F(dAltoUtil + 40)" />
+                @if (lstConValor.Count > 0)
+                {
+                    <g class="globo">
+                        <rect x="@F(dCajaX)" y="0" width="@iAnchoCaja" height="@iAltoCaja" rx="4" />
+                        <text x="@F(dCajaX + 12)" y="19" class="titulo">@(lstEtiquetas[iIndice])@(lstConValor.Count > 1 && !bAgrupadas ? $": {Catalogo.FuncionEuros(lstConValor.Sum(s => FuncionValor(s, iCopia)), false)}" : "")</text>
+                        @for (int i = 0; i < lstConValor.Count; i++)
+                        {
+                            <g>
+                                <rect x="@F(dCajaX + 12)" y="@(30 + 19 * i)" width="8" height="8" rx="1" style="fill:@lstConValor[i].strColor" />
+                                <text x="@F(dCajaX + 26)" y="@(38 + 19 * i)">@lstConValor[i].strNombre</text>
+                                <text x="@F(dCajaX + iAnchoCaja - 12)" y="@(38 + 19 * i)" text-anchor="end">@Catalogo.FuncionEuros(FuncionValor(lstConValor[i], iCopia), false)</text>
+                            </g>
+                        }
+                    </g>
+                }
+            </g>
+        }
+    </svg>
+}
+</div>
+
+@code {
+    [Parameter] public List<string> lstEtiquetas { get; set; } = new();
+    [Parameter] public List<SerieGrafico> lstSeries { get; set; } = new();
+    // Comentario: ancho del dibujo; en tarjetas estrechas se pone menos para que la letra no salga pequeña.
+    [Parameter] public int iAncho { get; set; } = 800;
+    [Parameter] public int iAlto { get; set; } = 260;
+    [Parameter] public int iSeleccionado { get; set; } = -1;
+    [Parameter] public bool bMostrarTotales { get; set; } = true;
+    [Parameter] public bool bAgrupadas { get; set; } = false;
+    [Parameter] public EventCallback<int> AlPulsar { get; set; }
+
+    private const int iAnchoEstrecho = 340;
+    private const int iIzquierda = 38;
+    private const int iArriba = 22;
+    // Comentario: ancho que se está dibujando en cada pasada.
+    private int iAnchoActual = 800;
+    private int iAltoActual => iAnchoActual == iAnchoEstrecho ? Math.Min(iAlto, 230) : iAlto;
+    private double dAltoUtil => iAltoActual - iArriba - 30;
+    private double dHueco => lstEtiquetas.Count == 0 ? 1 : (iAnchoActual - iIzquierda) / (double)lstEtiquetas.Count;
+
+    private static decimal FuncionValor(SerieGrafico serie, int iIndice) => iIndice < serie.lstValores.Count ? serie.lstValores[iIndice] ?? 0 : 0;
+
+    // Comentario: el máximo se redondea hacia arriba para que las guías salgan con números limpios.
+    private decimal decMaximo
+    {
+        get
+        {
+            decimal decMax = 0;
+            for (int i = 0; i < lstEtiquetas.Count; i++)
+                decMax = Math.Max(decMax, bAgrupadas
+                    ? lstSeries.Select(s => i < s.lstValores.Count ? s.lstValores[i] ?? 0 : 0).DefaultIfEmpty(0).Max()
+                    : lstSeries.Sum(s => i < s.lstValores.Count ? s.lstValores[i] ?? 0 : 0));
+            return FuncionRedondearArriba(decMax);
+        }
+    }
+
+    public static decimal FuncionRedondearArriba(decimal decValor)
+    {
+        if (decValor <= 0) return 100;
+        double dPaso = Math.Pow(10, Math.Floor(Math.Log10((double)decValor)));
+        foreach (double dMultiplo in new[] { 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 })
+            if (dPaso * dMultiplo >= (double)decValor) return (decimal)(dPaso * dMultiplo);
+        return decValor;
+    }
+
+    // Comentario: si no caben todas las etiquetas se escribe una de cada pocas (en los días del mes, de cinco en cinco).
+    private bool FuncionMostrarEtiqueta(int iIndice)
+    {
+        int iLetras = lstEtiquetas.Max(e => e.Length);
+        int iCada = Math.Max(1, (int)Math.Ceiling((iLetras * 7 + 4) / dHueco));
+        if (iCada == 1) return true;
+        if (iLetras <= 2) return iIndice == 0 || (iIndice + 1) % 5 == 0;
+        return iIndice % iCada == 0;
+    }
+
+    private async Task FuncionTecla(KeyboardEventArgs e, int iIndice)
+    {
+        if (e.Key is "Enter" or " ") await FuncionPulsar(iIndice);
+    }
+
+    private async Task FuncionPulsar(int iIndice)
+    {
+        if (AlPulsar.HasDelegate) await AlPulsar.InvokeAsync(iIndice);
+    }
+
+    // Comentario: 1500 -> "1,5k"; 250 -> "250".
+    public static string FuncionCorto(decimal decValor)
+    {
+        decimal decAbs = Math.Abs(decValor);
+        if (decAbs >= 1000) return (decValor / 1000).ToString(decAbs >= 10000 ? "0" : "0.#", new System.Globalization.CultureInfo("es-ES")) + "k";
+        return decValor.ToString("0", new System.Globalization.CultureInfo("es-ES"));
+    }
+
+    // Comentario: como el anterior pero sin redondear de más, para que las guías digan justo su valor (1250 -> "1,25k").
+    public static string FuncionGuia(decimal decValor) => Math.Abs(decValor) < 1000 ? FuncionCorto(decValor)
+        : (decValor / 1000).ToString("0.##", new System.Globalization.CultureInfo("es-ES")) + "k";
+
+    private static string F(double dValor) => dValor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

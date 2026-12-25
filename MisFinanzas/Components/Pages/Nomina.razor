@@ -1,0 +1,166 @@
+@page "/nomina"
+@inject ServicioIngresos servicioIngresos
+
+<PageTitle>Nómina · Mis Finanzas</PageTitle>
+
+@* Comentario: Cómo ha ido subiendo la nómina desde el primer mes apuntado. *@
+<div class="cabecera">
+    <div>
+        <h1>Nómina</h1>
+        <p>Cómo ha ido subiendo tu sueldo, sin contar los bonus</p>
+    </div>
+</div>
+
+@if (lstMeses.Count == 0)
+{
+    <div class="tarjeta"><div class="vacio">Todavía no hay ninguna nómina apuntada. Añádelas en Ingresos.</div></div>
+}
+else
+{
+    <div class="rejilla cifras">
+        <div class="tarjeta cifra destacada tono-entra">
+            <div class="etiqueta">Bruto al año</div>
+            <div class="numero">@Catalogo.FuncionEuros(lstTramosHoy[^1].decAnual, false)</div>
+            <div class="detalle">desde @FuncionMesTexto(lstTramosHoy[^1].dtDesde)</div>
+        </div>
+        <div class="tarjeta cifra">
+            <div class="etiqueta">Neto al mes</div>
+            <div class="numero">@Catalogo.FuncionEuros(mesHoy.decNeto)</div>
+            <div class="detalle">@FuncionMesTexto(mesHoy.dtMes)</div>
+        </div>
+        <div class="tarjeta cifra">
+            <div class="etiqueta">Ha subido en total</div>
+            <div class="numero">@FuncionPorcentaje(lstTramosHoy[0].decAnual, lstTramosHoy[^1].decAnual)</div>
+            <div class="detalle">de @Catalogo.FuncionEuros(lstTramosHoy[0].decAnual, false) a @Catalogo.FuncionEuros(lstTramosHoy[^1].decAnual, false) brutos</div>
+        </div>
+        <div class="tarjeta cifra">
+            <div class="etiqueta">@(tramoPrevisto == null ? "Última subida" : "Próxima subida")</div>
+            @if (tramoPrevisto != null)
+            {
+                <div class="numero">@FuncionPorcentaje(lstTramosHoy[^1].decAnual, tramoPrevisto.decAnual)</div>
+                <div class="detalle">@Catalogo.FuncionEuros(tramoPrevisto.decAnual, false) previstos desde @FuncionMesTexto(tramoPrevisto.dtDesde)</div>
+            }
+            else if (lstTramosHoy.Count > 1)
+            {
+                <div class="numero">@FuncionPorcentaje(lstTramosHoy[^2].decAnual, lstTramosHoy[^1].decAnual)</div>
+                <div class="detalle">@Catalogo.FuncionEuros(lstTramosHoy[^1].decAnual - lstTramosHoy[^2].decAnual, false) más al año</div>
+            }
+            else
+            {
+                <div class="numero">—</div>
+                <div class="detalle">todavía sin subidas</div>
+            }
+        </div>
+    </div>
+
+    <div class="tarjeta">
+        <h2>Evolución mes a mes <small>señala un mes para ver su valor</small></h2>
+        <GraficoLineas lstEtiquetas="lstEtiquetas" lstEtiquetasLargas="lstEtiquetasLargas" lstSeries="lstSeriesMeses" iAncho="1160" iAlto="340" />
+        <p class="nota">Los meses con ticket restaurante lo llevan sumado, para que no parezca que el sueldo baja.</p>
+    </div>
+
+    <div class="rejilla mitad">
+        <div class="tarjeta">
+            <h2>Bruto anual en cada subida</h2>
+            <GraficoBarras lstEtiquetas="@lstTramos.Select(t => FuncionMesCorto(t.dtDesde)).ToList()" lstSeries="lstSeriesTramos" iAncho="540" iAlto="280" />
+        </div>
+        <div class="tarjeta">
+            <h2>Subidas</h2>
+            <div class="tabla-scroll">
+                <table class="tabla">
+                    <thead><tr><th>Desde</th><th>Bruto/año</th><th>Subida</th><th>%</th><th>Bonus</th></tr></thead>
+                    <tbody>
+                        @for (int i = lstTramos.Count - 1; i >= 0; i--)
+                        {
+                            <tr>
+                                <td>@FuncionMesCorto(lstTramos[i].dtDesde) @if (lstTramos[i].dtDesde > DateTime.Today) { <small class="debajo">previsto</small> }</td>
+                                <td>@Catalogo.FuncionEuros(lstTramos[i].decAnual, false)</td>
+                                <td>@(i == 0 ? "—" : Catalogo.FuncionEuros(lstTramos[i].decAnual - lstTramos[i - 1].decAnual, false))</td>
+                                <td>@(i == 0 ? "—" : FuncionPorcentaje(lstTramos[i - 1].decAnual, lstTramos[i].decAnual))</td>
+                                <td>@(lstTramos[i].decBonus == 0 ? "—" : Catalogo.FuncionEuros(lstTramos[i].decBonus, false))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="nota">Bonus: lo cobrado en bruto con cada sueldo, por la fecha de pago.</p>
+        </div>
+    </div>
+}
+
+@code {
+    private record MesNomina(DateTime dtMes, decimal decBruto, decimal decNeto);
+    private record TramoSueldo(DateTime dtDesde, decimal decAnual, decimal decBonus = 0);
+
+    private List<MesNomina> lstMeses = new();
+    private List<TramoSueldo> lstTramos = new();
+    // Comentario: lo que vale hoy, sin los meses futuros; tramoPrevisto es la próxima subida ya apuntada.
+    private List<TramoSueldo> lstTramosHoy = new();
+    private TramoSueldo? tramoPrevisto;
+    private MesNomina mesHoy = new(DateTime.Today, 0, 0);
+    private List<string> lstEtiquetas = new();
+    private List<string> lstEtiquetasLargas = new();
+    private List<SerieGrafico> lstSeriesMeses = new();
+    private List<SerieGrafico> lstSeriesTramos = new();
+
+    protected override void OnInitialized()
+    {
+        // Comentario: se juntan la nómina y el ticket de cada mes.
+        List<Ingreso> lstIngresos = servicioIngresos.FuncionObtener(0);
+        lstMeses = lstIngresos
+            .Where(i => i.strTipo == "nomina" || i.strTipo == "ticket")
+            .GroupBy(i => new DateTime(i.iAnio, i.iMes, 1))
+            .Where(g => g.Any(i => i.strTipo == "nomina"))
+            .OrderBy(g => g.Key)
+            .Select(g => new MesNomina(g.Key, ServicioIngresos.FuncionBrutoNomina(g), g.Sum(i => i.decNeto)))
+            .ToList();
+
+        // Comentario: un tramo nuevo cada vez que el bruto cambia más de un 1 % (así no cuentan los céntimos).
+        foreach (MesNomina mes in lstMeses.Where(m => m.decBruto > 0))
+        {
+            decimal decAnual = Math.Round(mes.decBruto * 12, 0);
+            if (lstTramos.Count == 0 || Math.Abs(decAnual - lstTramos[^1].decAnual) > lstTramos[^1].decAnual * 0.01m)
+                lstTramos.Add(new TramoSueldo(mes.dtMes, decAnual));
+            else if (decAnual > lstTramos[^1].decAnual)
+                lstTramos[^1] = lstTramos[^1] with { decAnual = decAnual }; // Comentario: del tramo se queda el bruto más alto.
+        }
+        // Comentario: a cada tramo se le suma el bonus bruto cobrado desde que empieza hasta la siguiente subida.
+        for (int i = 0; i < lstTramos.Count; i++)
+        {
+            DateTime dtDesde = lstTramos[i].dtDesde;
+            DateTime dtHasta = i + 1 < lstTramos.Count ? lstTramos[i + 1].dtDesde : DateTime.MaxValue;
+            lstTramos[i] = lstTramos[i] with
+            {
+                decBonus = lstIngresos.Where(b => b.strTipo == "bonus" && new DateTime(b.iAnio, b.iMes, 1) >= dtDesde
+                    && new DateTime(b.iAnio, b.iMes, 1) < dtHasta).Sum(b => b.decBruto ?? 0),
+            };
+        }
+        if (lstTramos.Count == 0) lstMeses.Clear();
+        else
+        {
+            lstTramosHoy = lstTramos.Where(t => t.dtDesde <= DateTime.Today).ToList();
+            if (lstTramosHoy.Count == 0) lstTramosHoy = lstTramos.Take(1).ToList();
+            tramoPrevisto = lstTramos.FirstOrDefault(t => t.dtDesde > DateTime.Today && t.dtDesde > lstTramosHoy[^1].dtDesde);
+            mesHoy = lstMeses.LastOrDefault(m => m.dtMes <= DateTime.Today) ?? lstMeses[0];
+        }
+
+        lstEtiquetas = lstMeses.Select(m => FuncionMesCorto(m.dtMes)).ToList();
+        lstEtiquetasLargas = lstMeses.Select(m => $"{Catalogo.arrMeses[m.dtMes.Month]} {m.dtMes.Year}{(m.dtMes > DateTime.Today ? " (previsto)" : "")}").ToList();
+        lstSeriesMeses = new()
+        {
+            new SerieGrafico("Bruto al mes", "var(--entra)", lstMeses.Select(m => m.decBruto == 0 ? null : (decimal?)m.decBruto).ToList(), true),
+            new SerieGrafico("Neto al mes", "var(--tuyo)", lstMeses.Select(m => (decimal?)m.decNeto).ToList()),
+        };
+        lstSeriesTramos = new() { new SerieGrafico("Bruto al año", "var(--entra)", lstTramos.Select(t => (decimal?)t.decAnual).ToList()) };
+    }
+
+    private static string FuncionMesCorto(DateTime dtMes) => $"{Catalogo.arrMesesCortos[dtMes.Month]} {dtMes:yy}";
+    private static string FuncionMesTexto(DateTime dtMes) => $"{Catalogo.arrMeses[dtMes.Month].ToLower()} de {dtMes.Year}";
+
+    private static string FuncionPorcentaje(decimal decAntes, decimal decAhora)
+    {
+        if (decAntes == 0) return "—";
+        decimal decPorcentaje = Math.Round((decAhora - decAntes) / decAntes * 100, 1);
+        return (decPorcentaje > 0 ? "+" : "") + decPorcentaje.ToString("0.#", new System.Globalization.CultureInfo("es-ES")) + " %";
+    }
+}

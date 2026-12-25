@@ -1,0 +1,431 @@
+@page "/ingresos"
+@inject ServicioIngresos servicioIngresos
+
+<PageTitle>Ingresos · Mis Finanzas</PageTitle>
+
+<div class="cabecera">
+    <div>
+        <h1>Ingresos</h1>
+        <p>Nómina mes a mes, bonus, alquiler, facturas y otros ingresos</p>
+    </div>
+    <div class="pastillas">
+        @foreach (int iUnAnio in lstAnios)
+        {
+            <button class="pastilla @(iUnAnio == iAnio ? "activa" : "")" @onclick="() => FuncionCambiarAnio(iUnAnio)">@iUnAnio</button>
+        }
+    </div>
+</div>
+
+<div class="rejilla cifras">
+    <div class="tarjeta cifra destacada tono-entra">
+        <div class="etiqueta">Ingresos netos @iAnio@(iAnio > DateTime.Today.Year ? " (previsto)" : "")</div>
+        <div class="numero">@Catalogo.FuncionEuros(decTotalAnio)</div>
+        <div class="detalle">
+            @if (decTotalAnterior > 0)
+            {
+                <span class="@(decTotalAnio >= decTotalAnterior ? "sube" : "baja")">@(decTotalAnio >= decTotalAnterior ? "▲" : "▼") @Math.Abs(Math.Round((decTotalAnio - decTotalAnterior) / decTotalAnterior * 100))%</span>
+                <span> frente a @(iAnio - 1)</span>
+            }
+        </div>
+    </div>
+    @foreach (string strTipo in new[] { "nomina", "bonus", "alquiler", "factura" })
+    {
+        decimal decTipo = lstAnio.Where(i => i.strTipo == strTipo).Sum(i => i.decNeto);
+        <div class="tarjeta cifra">
+            <div class="etiqueta"><span class="etiqueta-cat"><i style="background:@Catalogo.dicTiposIngreso[strTipo].strColor"></i>@Catalogo.dicTiposIngreso[strTipo].strNombre</span></div>
+            <div class="numero">@Catalogo.FuncionEuros(decTipo, false)</div>
+            <div class="detalle">
+                @if (strTipo == "nomina")
+                {
+                    <span>@lstAnio.Count(i => i.strTipo == "nomina") pagas</span>
+                    <div>bruto @Catalogo.FuncionEuros(ServicioIngresos.FuncionBrutoNomina(lstAnio), false) @FuncionSubida(ServicioIngresos.FuncionBrutoNomina(lstAnio), ServicioIngresos.FuncionBrutoNomina(lstAnioAnterior))</div>
+                }
+                else if (strTipo == "bonus")
+                {
+                    @* Comentario: debajo de lo cobrado, el bruto de los bonus del año. *@
+                    <span>@lstAnio.Count(i => i.strTipo == "bonus") bonus</span>
+                    <div>bruto @Catalogo.FuncionEuros(FuncionBrutoBonus(lstAnio), false) @FuncionSubida(FuncionBrutoBonus(lstAnio), FuncionBrutoBonus(lstAnioAnterior))</div>
+                }
+                else
+                {
+                    <span>@lstAnio.Count(i => i.strTipo == strTipo) @(strTipo == "factura" ? "facturas (sin IVA)" : "meses")</span>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<div class="rejilla dos">
+    <div class="tarjeta">
+        <h2>@iAnio mes a mes <small>media mensual de ingresos netos: <b>@Catalogo.FuncionEuros(decMediaMensual)</b></small></h2>
+        <GraficoBarras lstEtiquetas="@Catalogo.arrMesesCortos.Skip(1).ToList()" lstSeries="lstSeriesMeses" iAncho="720" iAlto="300" />
+        <div class="leyenda-series">
+            @foreach (var tipo in Catalogo.dicTiposIngreso.Where(t => lstAnio.Any(i => i.strTipo == t.Key)))
+            {
+                <span><i style="background:@tipo.Value.strColor"></i>@tipo.Value.strNombre</span>
+            }
+        </div>
+    </div>
+    <div class="tarjeta">
+        <h2>Año a año</h2>
+        <GraficoBarras lstEtiquetas="@lstAniosGrafico.Select(a => a.ToString()).ToList()" lstSeries="lstSeriesAnios" iAncho="470" iAlto="300"
+                       iSeleccionado="@lstAniosGrafico.IndexOf(iAnio)" AlPulsar="(int i) => FuncionCambiarAnio(lstAniosGrafico[i])" />
+    </div>
+</div>
+
+<div class="tarjeta">
+    <h2>Detalle de @iAnio <small>en neto; la nómina bruta va aparte</small></h2>
+    <div class="tabla-scroll">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Mes</th>
+                    @foreach (var tipo in Catalogo.dicTiposIngreso)
+                    {
+                        <th>@tipo.Value.strNombre</th>
+                    }
+                    <th>Total neto</th>
+                    <th>Nómina bruta</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (int iMes = 1; iMes <= 12; iMes++)
+                {
+                    int iUnMes = iMes;
+                    <tr>
+                        <td>@Catalogo.arrMeses[iUnMes]</td>
+                        @foreach (var tipo in Catalogo.dicTiposIngreso)
+                        {
+                            decimal decValor = lstAnio.Where(i => i.iMes == iUnMes && i.strTipo == tipo.Key).Sum(i => i.decNeto);
+                            <td class="@(decValor == 0 ? "cero" : "")">
+                                @(decValor == 0 ? "—" : Catalogo.FuncionEuros(decValor))
+                                @if (tipo.Key == "bonus" && decValor != 0)
+                                {
+                                    <small class="debajo">bruto @Catalogo.FuncionEuros(FuncionBrutoBonus(lstAnio.Where(i => i.iMes == iUnMes)))</small>
+                                }
+                            </td>
+                        }
+                        <td><b>@Catalogo.FuncionEuros(lstAnio.Where(i => i.iMes == iUnMes).Sum(i => i.decNeto))</b></td>
+                        <td>@Catalogo.FuncionEuros(lstAnio.Where(i => i.iMes == iUnMes && i.strTipo == "nomina").Sum(i => i.decBruto ?? 0))</td>
+                    </tr>
+                }
+                <tr class="total">
+                    <td>Total</td>
+                    @foreach (var tipo in Catalogo.dicTiposIngreso)
+                    {
+                        <td>
+                            @Catalogo.FuncionEuros(lstAnio.Where(i => i.strTipo == tipo.Key).Sum(i => i.decNeto))
+                            @if (tipo.Key == "bonus" && lstAnio.Any(i => i.strTipo == "bonus"))
+                            {
+                                <small class="debajo">bruto @Catalogo.FuncionEuros(FuncionBrutoBonus(lstAnio))</small>
+                            }
+                        </td>
+                    }
+                    <td>@Catalogo.FuncionEuros(decTotalAnio)</td>
+                    <td>@Catalogo.FuncionEuros(lstAnio.Where(i => i.strTipo == "nomina").Sum(i => i.decBruto ?? 0))</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(strAviso))
+{
+    <div class="aviso" role="status">@strAviso</div>
+}
+
+<div class="rejilla mitad">
+    <div>
+        <div class="tarjeta">
+        <h2>@(ingresoEditando.iId == 0 ? "Añadir ingreso" : "Cambiar ingreso")</h2>
+        <div class="formulario">
+            <label class="campo">
+                <span>Tipo</span>
+                <select @bind="ingresoEditando.strTipo" @bind:after="FuncionAlCambiarTipo">
+                    @foreach (var tipo in Catalogo.dicTiposIngreso)
+                    {
+                        <option value="@tipo.Key">@tipo.Value.strNombre</option>
+                    }
+                </select>
+            </label>
+            <label class="campo">
+                <span>Mes</span>
+                <select @bind="ingresoEditando.iMes">
+                    @for (int i = 1; i <= 12; i++)
+                    {
+                        <option value="@i">@Catalogo.arrMeses[i]</option>
+                    }
+                </select>
+            </label>
+            <label class="campo">
+                <span>Año</span>
+                <input type="number" @bind="ingresoEditando.iAnio" />
+            </label>
+            <label class="campo">
+                <span>Concepto</span>
+                <input placeholder="@Catalogo.dicTiposIngreso[ingresoEditando.strTipo].strNombre" @bind="ingresoEditando.strConcepto" />
+            </label>
+            <label class="campo">
+                <span>Neto (€)@(ingresoEditando.strTipo == "factura" ? " sin IVA" : "")</span>
+                <input type="number" step="0.01" @bind="ingresoEditando.decNeto" @ref="refEditar" />
+            </label>
+            <label class="campo">
+                <span>Bruto (€)@(ingresoEditando.strTipo == "factura" ? " con IVA" : "") · opcional</span>
+                <input type="number" step="0.01" @bind="ingresoEditando.decBruto" />
+            </label>
+        </div>
+        <div class="botones" >
+            <button class="boton" @onclick="FuncionGuardar">@(ingresoEditando.iId == 0 ? "Añadir" : "Guardar")</button>
+            @if (ingresoEditando.iId != 0)
+            {
+                <button class="boton secundario" @onclick="FuncionNuevo">Cancelar</button>
+            }
+            <button class="boton secundario" title="Mete la nómina de los meses que falten con el sueldo que valía en cada mes" @onclick="FuncionRellenarNominas">Rellenar nóminas que faltan</button>
+        </div>
+        </div>
+
+        <div class="tarjeta">
+            <h2>Sueldo actual <small>@(sueldoVigente == null ? "" : $"desde {sueldoVigente.dtDesde:dd/MM/yyyy}")</small></h2>
+            @if (sueldoVigente != null)
+            {
+                <div class="rejilla cifras">
+                    <div class="cifra"><div class="etiqueta">Bruto al año</div><div class="numero">@Catalogo.FuncionEuros(sueldoVigente.decBrutoAnual, false)</div></div>
+                    <div class="cifra"><div class="etiqueta">Neto al mes</div><div class="numero">@Catalogo.FuncionEuros(sueldoVigente.decNetoMensual)</div><div class="detalle">@sueldoVigente.iPagas pagas</div></div>
+                </div>
+                <p class="nota">
+                    Salario al día (160 h al mes): <b>@Catalogo.FuncionEuros(sueldoVigente.decBrutoAnual / 12 / 160)</b> brutos la hora,
+                    <b>@Catalogo.FuncionEuros(sueldoVigente.decBrutoAnual / 12 / 30)</b> el día y
+                    <b>@Catalogo.FuncionEuros(sueldoVigente.decNetoMensual * sueldoVigente.iPagas / 12 / 160)</b> netos la hora.
+                </p>
+            }
+            else
+            {
+                <div class="vacio">Todavía no hay ningún sueldo apuntado.</div>
+            }
+        </div>
+    </div>
+
+    <div>
+        <div class="tarjeta">
+            <h2>¿Te han cambiado el sueldo?</h2>
+            <div class="formulario">
+                <label class="campo"><span>Desde</span><input type="date" @bind="sueldoNuevo.dtDesde" /></label>
+                <label class="campo"><span>Bruto al año (€)</span><input type="number" step="0.01" @bind="sueldoNuevo.decBrutoAnual" /></label>
+                <label class="campo"><span>Neto al mes (€)</span><input type="number" step="0.01" @bind="sueldoNuevo.decNetoMensual" /></label>
+                <label class="campo"><span>Pagas</span><input type="number" min="12" max="16" @bind="sueldoNuevo.iPagas" /></label>
+                <label class="campo"><span>Ticket al mes (€)</span><input type="number" step="0.01" @bind="sueldoNuevo.decTicketMensual" /></label>
+                <label class="campo"><span>Nota</span><input placeholder="Subida, cambio de empresa..." @bind="sueldoNuevo.strNota" /></label>
+            </div>
+            <div class="botones" >
+                <button class="boton" @onclick="FuncionGuardarSueldo">Guardar sueldo nuevo</button>
+            </div>
+
+            <h2 class="segundo">Historial</h2>
+            <div class="tabla-scroll">
+                <table class="tabla">
+                    <thead><tr><th>Desde</th><th>Bruto/año</th><th>Neto/mes</th><th>Pagas</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (Sueldo sueldo in lstSueldos)
+                        {
+                            <tr>
+                                <td>@sueldo.dtDesde.ToString("MMM yyyy")</td>
+                                <td>@Catalogo.FuncionEuros(sueldo.decBrutoAnual, false)</td>
+                                <td>@Catalogo.FuncionEuros(sueldo.decNetoMensual)</td>
+                                <td>@sueldo.iPagas</td>
+                                <td><button class="boton-icono borrar" title="Borrar" @onclick="() => FuncionBorrarSueldo(sueldo)"><Icono strNombre="borrar" /></button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="tarjeta">
+    <h2>Ingresos de @iAnio</h2>
+    <div class="lista en-columnas">
+        @foreach (Ingreso ingreso in lstAnio.OrderByDescending(i => i.iMes).ThenBy(i => i.strTipo))
+        {
+            <div class="fila">
+                <div class="dia">@Catalogo.arrMesesCortos[ingreso.iMes]<small>@ingreso.iAnio</small></div>
+                <div class="concepto">
+                    <b>@ingreso.strConcepto</b>
+                    <span class="etiqueta-cat"><i style="background:@Catalogo.dicTiposIngreso.GetValueOrDefault(ingreso.strTipo).strColor"></i>@Catalogo.dicTiposIngreso.GetValueOrDefault(ingreso.strTipo).strNombre</span>
+                    @if (ingreso.decBruto != null && ingreso.decBruto != ingreso.decNeto) { <span>bruto @Catalogo.FuncionEuros(ingreso.decBruto.Value)</span> }
+                </div>
+                <div class="importe">@Catalogo.FuncionEuros(ingreso.decNeto)</div>
+                <div class="acciones">
+                    <button class="boton-icono" title="Cambiar" @onclick="() => FuncionEditar(ingreso)"><Icono strNombre="cambiar" /></button>
+                    <button class="boton-icono borrar" title="Borrar" @onclick="() => FuncionBorrar(ingreso)"><Icono strNombre="borrar" /></button>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    // Comentario: al cambiar algo se lleva el cursor (y la vista) a su formulario.
+    private ElementReference refEditar;
+    private List<int> lstAnios = new();
+    private int iAnio = DateTime.Today.Year;
+    private List<Ingreso> lstAnio = new();
+    private List<Ingreso> lstAnioAnterior = new();
+    private Dictionary<int, decimal> dicTotalesAnios = new();
+    private List<int> lstAniosGrafico = new();
+    private List<SerieGrafico> lstSeriesMeses = new();
+    private List<SerieGrafico> lstSeriesAnios = new();
+    private List<Sueldo> lstSueldos = new();
+    private Sueldo? sueldoVigente;
+    private Sueldo sueldoNuevo = new();
+    private Ingreso ingresoEditando = new();
+    private string strAviso = "";
+
+    private decimal decTotalAnio => lstAnio.Sum(i => i.decNeto);
+    // Comentario: media de los meses del año que tienen algún ingreso.
+    private decimal decMediaMensual => lstAnio.Count == 0 ? 0 : decTotalAnio / lstAnio.Select(i => i.iMes).Distinct().Count();
+    private decimal decTotalAnterior => dicTotalesAnios.GetValueOrDefault(iAnio - 1);
+
+    // Comentario: cuánto ha subido o bajado respecto al año anterior. Si falta uno de los dos años no pone nada.
+    private RenderFragment FuncionSubida(decimal decAhora, decimal decAntes) => __builder =>
+    {
+        if (decAhora > 0 && decAntes > 0)
+        {
+            decimal decPorcentaje = Math.Round((decAhora - decAntes) / decAntes * 100, 1);
+            <span class="@(decPorcentaje >= 0 ? "sube" : "baja")" title="Bruto de @iAnio frente a @(iAnio - 1)">@(decPorcentaje >= 0 ? "▲" : "▼") @Math.Abs(decPorcentaje).ToString("0.#", new System.Globalization.CultureInfo("es-ES"))%</span>
+        }
+    };
+
+    // Comentario: suma del bruto de los bonus. Si alguno no tiene bruto apuntado, no suma nada.
+    private static decimal FuncionBrutoBonus(IEnumerable<Ingreso> lstIngresos) =>
+        lstIngresos.Where(i => i.strTipo == "bonus").Sum(i => i.decBruto ?? 0);
+
+    protected override void OnInitialized()
+    {
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionCargar()
+    {
+        lstAnios = servicioIngresos.FuncionAnios();
+        lstAnio = servicioIngresos.FuncionObtener(iAnio);
+        lstAnioAnterior = servicioIngresos.FuncionObtener(iAnio - 1);
+        dicTotalesAnios = servicioIngresos.FuncionTotalesPorAnio();
+        lstAniosGrafico = dicTotalesAnios.Keys.OrderBy(a => a).ToList();
+        if (!lstAniosGrafico.Contains(iAnio)) lstAniosGrafico.Add(iAnio);
+
+        // Comentario: una serie por tipo de ingreso, apiladas por mes.
+        lstSeriesMeses = Catalogo.dicTiposIngreso.Select(t => new SerieGrafico(t.Value.strNombre, t.Value.strColor,
+            Enumerable.Range(1, 12).Select(m => (decimal?)lstAnio.Where(i => i.iMes == m && i.strTipo == t.Key).Sum(i => i.decNeto)).ToList())).ToList();
+
+        List<Ingreso> lstTodos = servicioIngresos.FuncionObtener(0);
+        lstSeriesAnios = Catalogo.dicTiposIngreso.Select(t => new SerieGrafico(t.Value.strNombre, t.Value.strColor,
+            lstAniosGrafico.Select(a => (decimal?)lstTodos.Where(i => i.iAnio == a && i.strTipo == t.Key).Sum(i => i.decNeto)).ToList())).ToList();
+
+        lstSueldos = servicioIngresos.FuncionSueldos();
+        sueldoVigente = servicioIngresos.FuncionSueldoVigente(DateTime.Today);
+        sueldoNuevo = new Sueldo
+        {
+            decBrutoAnual = sueldoVigente?.decBrutoAnual ?? 0,
+            decNetoMensual = sueldoVigente?.decNetoMensual ?? 0,
+            iPagas = sueldoVigente?.iPagas ?? 12,
+            decTicketMensual = sueldoVigente?.decTicketMensual ?? 0,
+        };
+    }
+
+    private void FuncionCambiarAnio(int iNuevo)
+    {
+        iAnio = iNuevo;
+        strAviso = "";
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionNuevo()
+    {
+        ingresoEditando = new Ingreso { iAnio = iAnio, iMes = iAnio == DateTime.Today.Year ? DateTime.Today.Month : 12, strTipo = "nomina" };
+        FuncionAlCambiarTipo();
+    }
+
+    // Comentario: al elegir "Nómina" se rellena con el sueldo vigente para no tener que escribirlo.
+    private void FuncionAlCambiarTipo()
+    {
+        if (ingresoEditando.iId != 0) return;
+        if (ingresoEditando.strTipo == "nomina" && sueldoVigente != null)
+        {
+            ingresoEditando.decNeto = sueldoVigente.decNetoMensual;
+            ingresoEditando.decBruto = Math.Round(sueldoVigente.decBrutoAnual / Math.Max(sueldoVigente.iPagas, 1), 2);
+        }
+        else if (ingresoEditando.strTipo == "alquiler")
+        {
+            Ingreso? ultimoAlquiler = servicioIngresos.FuncionObtener(0).LastOrDefault(i => i.strTipo == "alquiler");
+            ingresoEditando.decNeto = ultimoAlquiler?.decNeto ?? 0;
+            ingresoEditando.decBruto = null;
+        }
+        else
+        {
+            ingresoEditando.decNeto = 0;
+            ingresoEditando.decBruto = null;
+        }
+    }
+
+    private async Task FuncionEditar(Ingreso ingreso)
+    {
+        ingresoEditando = new Ingreso
+        {
+            iId = ingreso.iId, iAnio = ingreso.iAnio, iMes = ingreso.iMes, strTipo = ingreso.strTipo,
+            strConcepto = ingreso.strConcepto, decNeto = ingreso.decNeto, decBruto = ingreso.decBruto,
+        };
+        strAviso = "";
+        await refEditar.FocusAsync();
+    }
+
+    private void FuncionGuardar()
+    {
+        if (ingresoEditando.decNeto <= 0)
+        {
+            strAviso = "Pon un importe neto mayor que cero.";
+            return;
+        }
+        bool bNuevo = ingresoEditando.iId == 0;
+        servicioIngresos.FuncionGuardar(ingresoEditando);
+        strAviso = bNuevo ? $"Añadido: {Catalogo.dicTiposIngreso[ingresoEditando.strTipo].strNombre} de {Catalogo.arrMeses[ingresoEditando.iMes].ToLower()} ({Catalogo.FuncionEuros(ingresoEditando.decNeto)})" : "Ingreso cambiado.";
+        iAnio = ingresoEditando.iAnio;
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionBorrar(Ingreso ingreso)
+    {
+        servicioIngresos.FuncionBorrar(ingreso.iId);
+        strAviso = $"Borrado: {ingreso.strConcepto} de {Catalogo.arrMeses[ingreso.iMes].ToLower()}";
+        FuncionCargar();
+    }
+
+    private void FuncionRellenarNominas()
+    {
+        int iRellenados = servicioIngresos.FuncionRellenarNominas(iAnio);
+        strAviso = iRellenados == 0 ? $"En {iAnio} no falta ninguna nómina." : $"Añadidas {iRellenados} nóminas de {iAnio} con el sueldo de cada mes.";
+        FuncionCargar();
+    }
+
+    private void FuncionGuardarSueldo()
+    {
+        if (sueldoNuevo.decBrutoAnual <= 0 || sueldoNuevo.decNetoMensual <= 0)
+        {
+            strAviso = "Pon el bruto anual y el neto mensual.";
+            return;
+        }
+        servicioIngresos.FuncionGuardarSueldo(sueldoNuevo);
+        strAviso = $"Sueldo nuevo guardado desde {sueldoNuevo.dtDesde:dd/MM/yyyy}. Las nóminas nuevas saldrán con él.";
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionBorrarSueldo(Sueldo sueldo)
+    {
+        servicioIngresos.FuncionBorrarSueldo(sueldo.iId);
+        FuncionCargar();
+    }
+}

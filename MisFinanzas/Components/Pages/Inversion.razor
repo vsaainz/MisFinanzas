@@ -1,0 +1,253 @@
+@page "/inversion"
+@inject ServicioGastos servicioGastos
+
+<PageTitle>Inversión · Mis Finanzas</PageTitle>
+
+@* Comentario: Lo que se aparta cada mes para ahorro e inversión. Son los movimientos de esa categoría, que no cuentan como gasto. *@
+<div class="cabecera">
+    <div>
+        <h1>Inversión</h1>
+        <p>Lo que vas apartando mes a mes para invertir y ahorrar</p>
+    </div>
+    <div class="pastillas">
+        <button class="pastilla @(iAnio == 0 ? "activa" : "")" @onclick="() => FuncionCambiarAnio(0)">Todo</button>
+        @foreach (int iUnAnio in lstAnios)
+        {
+            <button class="pastilla @(iUnAnio == iAnio ? "activa" : "")" @onclick="() => FuncionCambiarAnio(iUnAnio)">@iUnAnio</button>
+        }
+    </div>
+</div>
+
+<div class="rejilla cifras">
+    <div class="tarjeta cifra destacada tono-aparta">
+        <div class="etiqueta">Aportado en total</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstTodas.Sum(g => g.decImporte), false)</div>
+        <div class="detalle">@(lstTodas.Count == 0 ? "" : $"desde {FuncionMesTexto(lstTodas[0].dtFecha)}")</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">Este mes</div>
+        <div class="numero">@Catalogo.FuncionEuros(FuncionTotalMes(dtMesActual), false)</div>
+        <div class="detalle">@FuncionMesTexto(dtMesActual)</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">@(iAnio == 0 ? "Este año" : $"En {iAnio}")</div>
+        <div class="numero">@Catalogo.FuncionEuros(FuncionTotalAnio(iAnioTarjeta), false)</div>
+        <div class="detalle">@Catalogo.FuncionEuros(FuncionTotalAnio(iAnioTarjeta - 1), false) en @(iAnioTarjeta - 1)</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">Media al mes</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstMeses.Count == 0 ? 0 : lstVistas.Sum(g => g.decImporte) / lstMeses.Count, false)</div>
+        <div class="detalle">@(iAnio == 0 ? "desde el principio" : $"en {iAnio}"), contando los meses a cero</div>
+    </div>
+</div>
+
+<div class="tarjeta">
+    <h2>
+        Mes a mes
+        <span class="leyenda-series">
+            @foreach (SerieGrafico serie in lstSeriesMeses)
+            {
+                <span><i style="background:@serie.strColor"></i>@serie.strNombre</span>
+            }
+        </span>
+    </h2>
+    <GraficoBarras lstEtiquetas="@lstMeses.Select(FuncionMesCorto).ToList()" lstSeries="lstSeriesMeses" iAncho="1160" iAlto="300" bMostrarTotales="@(lstMeses.Count <= 16)" />
+</div>
+
+<div class="rejilla dos">
+    <div class="tarjeta">
+        <h2>Total acumulado <small>lo aportado, no lo que vale hoy</small></h2>
+        <GraficoLineas lstEtiquetas="@lstMeses.Select(FuncionMesCorto).ToList()" lstEtiquetasLargas="@lstMeses.Select(FuncionMesTexto).ToList()" lstSeries="lstSeriesAcumulado" iAncho="640" iAlto="280" />
+    </div>
+    <div class="tarjeta">
+        <h2>Dónde ha ido</h2>
+        <GraficoReparto lstPuntos="lstReparto" />
+    </div>
+</div>
+
+<div class="tarjeta">
+    <h2>@(aporteEditando.iId == 0 ? "Añadir aportación" : "Cambiar aportación")</h2>
+    @if (!string.IsNullOrEmpty(strAviso))
+    {
+        <div class="aviso" role="status">@strAviso</div>
+    }
+    <div class="formulario">
+        <label class="campo">
+            <span>Fecha</span>
+            <input type="date" @bind="aporteEditando.dtFecha" />
+        </label>
+        <label class="campo">
+            <span>Dónde</span>
+            <input list="destinos" placeholder="Fondo indexado, cripto..." @bind="aporteEditando.strConcepto" />
+            <datalist id="destinos">
+                @foreach (string strDestino in lstDestinos)
+                {
+                    <option value="@strDestino" />
+                }
+            </datalist>
+        </label>
+        <label class="campo">
+            <span>Importe (€)</span>
+            <input type="number" step="0.01" min="0" @bind="aporteEditando.decImporte" @ref="refEditar" />
+        </label>
+        <label class="check"><input type="checkbox" @bind="aporteEditando.bFijo" /> Todos los meses</label>
+        <div class="botones">
+            <button class="boton" @onclick="FuncionGuardar">@(aporteEditando.iId == 0 ? "Añadir" : "Guardar")</button>
+            @if (aporteEditando.iId != 0)
+            {
+                <button class="boton secundario" @onclick="FuncionNuevo">Cancelar</button>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="tarjeta">
+    <h2>
+        Detalle por mes
+        <button class="boton secundario" title="Copia a este mes las aportaciones fijas del mes anterior" @onclick="FuncionCopiarFijas">Copiar las del mes anterior</button>
+    </h2>
+    @if (lstVistas.Count == 0)
+    {
+        <div class="vacio">No hay aportaciones apuntadas aquí todavía.</div>
+    }
+    <div class="lista por-meses">
+        @foreach (var grupo in lstVistas.GroupBy(g => new DateTime(g.dtFecha.Year, g.dtFecha.Month, 1)).OrderByDescending(g => g.Key))
+        {
+            <div class="mes-grupo">
+            <div class="mes-lista">
+                <span>@Catalogo.arrMeses[grupo.Key.Month] @grupo.Key.Year</span><span>@Catalogo.FuncionEuros(grupo.Sum(g => g.decImporte))</span>
+            </div>
+            @foreach (Gasto aporte in grupo.OrderByDescending(g => g.decImporte))
+            {
+                <div class="fila">
+                    <div class="dia">@(aporte.bDiaExacto ? aporte.dtFecha.Day.ToString() : "—")</div>
+                    <div class="concepto">
+                        <b class="etiqueta-cat"><i style="background:@FuncionColor(FuncionDestino(aporte.strConcepto))"></i>@aporte.strConcepto</b>
+                        @if (FuncionDestino(aporte.strConcepto) != aporte.strConcepto) { <span>@FuncionDestino(aporte.strConcepto)</span> }
+                    </div>
+                    <div class="importe">@Catalogo.FuncionEuros(aporte.decImporte)</div>
+                    <div class="acciones">
+                        <button class="boton-icono" title="Cambiar" @onclick="() => FuncionEditar(aporte)"><Icono strNombre="cambiar" /></button>
+                        <button class="boton-icono borrar" title="Borrar" @onclick="() => FuncionBorrar(aporte)"><Icono strNombre="borrar" /></button>
+                    </div>
+                </div>
+            }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    // Comentario: al cambiar algo se lleva el cursor (y la vista) a su formulario.
+    private ElementReference refEditar;
+    private static readonly string[] arrColores = { "var(--aparta)", "var(--agua)", "var(--cripto)", "var(--casa)", "var(--debe)", "var(--entra)", "var(--neutro)" };
+    private static DateTime dtMesActual => new(DateTime.Today.Year, DateTime.Today.Month, 1);
+
+    private List<Gasto> lstTodas = new();
+    private List<Gasto> lstVistas = new();
+    private List<int> lstAnios = new();
+    private List<DateTime> lstMeses = new();
+    // Comentario: ordenados de más a menos aportado, para que cada uno tenga siempre el mismo color.
+    private List<string> lstDestinos = new();
+    private List<SerieGrafico> lstSeriesMeses = new();
+    private List<SerieGrafico> lstSeriesAcumulado = new();
+    private List<PuntoGrafico> lstReparto = new();
+    private int iAnio = 0; // Comentario: 0 = todo
+    private int iAnioTarjeta => iAnio == 0 ? DateTime.Today.Year : iAnio;
+    private Gasto aporteEditando = new();
+    private string strAviso = "";
+
+    protected override void OnInitialized()
+    {
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionCargar()
+    {
+        lstTodas = servicioGastos.FuncionInversiones();
+        lstAnios = lstTodas.Select(g => g.dtFecha.Year).Distinct().OrderDescending().ToList();
+        if (iAnio != 0 && !lstAnios.Contains(iAnio)) iAnio = 0;
+        lstDestinos = lstTodas.GroupBy(g => FuncionDestino(g.strConcepto)).OrderByDescending(g => g.Sum(x => x.decImporte)).Select(g => g.Key).ToList();
+        lstVistas = lstTodas.Where(g => iAnio == 0 || g.dtFecha.Year == iAnio).ToList();
+
+        // Comentario: todos los meses seguidos, también los que están a cero, hasta el actual (o el último apuntado).
+        lstMeses = new();
+        if (lstVistas.Count > 0)
+        {
+            DateTime dtMes = new(lstTodas[0].dtFecha.Year, lstTodas[0].dtFecha.Month, 1);
+            if (iAnio > dtMes.Year) dtMes = new DateTime(iAnio, 1, 1);
+            DateTime dtHasta = iAnio != 0 && iAnio < DateTime.Today.Year ? new DateTime(iAnio, 12, 1) : dtMesActual;
+            if (lstVistas[^1].dtFecha > dtHasta) dtHasta = lstVistas[^1].dtFecha;
+            for (; dtMes <= dtHasta; dtMes = dtMes.AddMonths(1)) lstMeses.Add(dtMes);
+        }
+
+        lstSeriesMeses = lstDestinos.Where(d => lstVistas.Any(g => FuncionDestino(g.strConcepto) == d))
+            .Select(d => new SerieGrafico(d, FuncionColor(d), lstMeses.Select(m => (decimal?)lstVistas
+                .Where(g => FuncionDestino(g.strConcepto) == d && g.dtFecha.Year == m.Year && g.dtFecha.Month == m.Month).Sum(g => g.decImporte)).ToList())).ToList();
+        lstReparto = lstSeriesMeses.Select(s => new PuntoGrafico(s.strNombre, s.lstValores.Sum(v => v ?? 0), s.strColor)).ToList();
+        // Comentario: el acumulado arrastra lo aportado en años anteriores.
+        lstSeriesAcumulado = new() { new SerieGrafico("Aportado", "var(--aparta)", lstMeses.Select(m => (decimal?)lstTodas.Where(g => g.dtFecha < m.AddMonths(1)).Sum(g => g.decImporte)).ToList(), true) };
+    }
+
+    // Comentario: "Fondo 1/04" y "Fondo 09/01(50€)" son el mismo sitio: se quita lo que va detrás del nombre.
+    private static string FuncionDestino(string strConcepto)
+    {
+        string strNombre = System.Text.RegularExpressions.Regex.Replace(strConcepto.Trim(), @"\s+\d.*$|\s*\(.*$", "").ToLowerInvariant();
+        return strNombre.Length == 0 ? strConcepto : char.ToUpper(strNombre[0]) + strNombre[1..];
+    }
+
+    private string FuncionColor(string strDestino) => arrColores[Math.Max(0, lstDestinos.IndexOf(strDestino)) % arrColores.Length];
+    private decimal FuncionTotalAnio(int iUnAnio) => lstTodas.Where(g => g.dtFecha.Year == iUnAnio).Sum(g => g.decImporte);
+    private decimal FuncionTotalMes(DateTime dtMes) => lstTodas.Where(g => g.dtFecha.Year == dtMes.Year && g.dtFecha.Month == dtMes.Month).Sum(g => g.decImporte);
+    private static string FuncionMesCorto(DateTime dtMes) => $"{Catalogo.arrMesesCortos[dtMes.Month]} {dtMes:yy}";
+    private static string FuncionMesTexto(DateTime dtMes) => $"{Catalogo.arrMeses[dtMes.Month].ToLower()} de {dtMes.Year}";
+
+    private void FuncionCambiarAnio(int iNuevo)
+    {
+        iAnio = iNuevo;
+        strAviso = "";
+        FuncionCargar();
+    }
+
+    private void FuncionNuevo() => aporteEditando = new Gasto { dtFecha = DateTime.Today, strCategoria = Catalogo.strCategoriaInversion, bFijo = true };
+
+    private async Task FuncionEditar(Gasto aporte)
+    {
+        aporteEditando = new Gasto
+        {
+            iId = aporte.iId, dtFecha = aporte.dtFecha, strConcepto = aporte.strConcepto, decImporte = aporte.decImporte,
+            strCategoria = aporte.strCategoria, bFijo = aporte.bFijo,
+        };
+        strAviso = "";
+        await refEditar.FocusAsync();
+    }
+
+    private void FuncionGuardar()
+    {
+        if (string.IsNullOrWhiteSpace(aporteEditando.strConcepto) || aporteEditando.decImporte <= 0)
+        {
+            strAviso = "Pon dónde va el dinero y un importe mayor que cero.";
+            return;
+        }
+        servicioGastos.FuncionGuardar(aporteEditando);
+        strAviso = $"Guardado: {aporteEditando.strConcepto} ({Catalogo.FuncionEuros(aporteEditando.decImporte)})";
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionBorrar(Gasto aporte)
+    {
+        servicioGastos.FuncionBorrar(aporte.iId);
+        strAviso = $"Borrado: {aporte.strConcepto}";
+        FuncionCargar();
+        if (aporteEditando.iId == aporte.iId) FuncionNuevo();
+    }
+
+    private void FuncionCopiarFijas()
+    {
+        int iCopiadas = servicioGastos.FuncionCopiarFijosMesAnterior(DateTime.Today.Year, DateTime.Today.Month, true);
+        strAviso = iCopiadas == 0 ? "Ya estaban todas las del mes anterior." : $"Copiadas {iCopiadas} aportaciones a este mes.";
+        FuncionCargar();
+    }
+}

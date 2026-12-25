@@ -1,0 +1,178 @@
+@page "/prestamos"
+@inject ServicioPrestamos servicioPrestamos
+
+<PageTitle>Préstamos · Mis Finanzas</PageTitle>
+
+@* Comentario: Lo que debo a alguien y lo que voy devolviendo. Cada pago sale también en Gastos. *@
+<div class="cabecera">
+    <div>
+        <h1>Préstamos</h1>
+        <p>Lo que te queda por devolver. Cada pago que apuntes aquí sale también en Gastos.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(strAviso))
+{
+    <div class="aviso" role="status">@strAviso</div>
+}
+
+<div class="rejilla cifras">
+    <div class="tarjeta cifra destacada tono-debe">
+        <div class="etiqueta">Te queda por pagar</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstPrestamos.Sum(p => p.decPendiente))</div>
+        <div class="detalle">@lstPrestamos.Count(p => p.decPendiente > 0) préstamos sin terminar</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">Ya pagado</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstPrestamos.Sum(p => p.decPagado))</div>
+        <div class="detalle">@lstPrestamos.Sum(p => p.lstPagos.Count) pagos</div>
+    </div>
+    <div class="tarjeta cifra">
+        <div class="etiqueta">Total prestado</div>
+        <div class="numero">@Catalogo.FuncionEuros(lstPrestamos.Sum(p => p.decTotal))</div>
+        <div class="detalle">sumando todos</div>
+    </div>
+</div>
+
+<div class="prestamos">
+@foreach (Prestamo prestamo in lstPrestamos.OrderBy(p => p.decPendiente <= 0).ThenBy(p => p.iId))
+{
+    <div class="tarjeta" @key="prestamo.iId">
+        <h2>
+            <span>@prestamo.strNombre <small>@(prestamo.strAQuien == "" ? "" : $"a {prestamo.strAQuien}")</small></span>
+            <span>
+                @if (prestamo.decPendiente <= 0) { <span class="marca-fijo hecho">terminado</span> }
+                <button class="boton-icono" title="Cambiar el préstamo" @onclick="() => FuncionEditar(prestamo)"><Icono strNombre="cambiar" /></button>
+                <button class="boton-icono borrar" title="Quitar el préstamo" @onclick="() => iBorrando = prestamo.iId"><Icono strNombre="borrar" /></button>
+            </span>
+        </h2>
+        @if (iBorrando == prestamo.iId)
+        {
+            <div class="aviso" role="status">
+                ¿Quitar este préstamo? Los pagos hechos se quedan en Gastos.
+                <button class="boton peligro" @onclick="() => FuncionBorrar(prestamo)">Quitar</button>
+                <button class="boton secundario" @onclick="() => iBorrando = 0">Cancelar</button>
+            </div>
+        }
+        <div class="barra-h">
+            <div class="texto">
+                <span>Pagado <b>@Catalogo.FuncionEuros(prestamo.decPagado)</b> de @Catalogo.FuncionEuros(prestamo.decTotal)</span>
+                <b>quedan @Catalogo.FuncionEuros(prestamo.decPendiente)</b>
+            </div>
+            <div class="pista gorda"><div class="relleno" style="width:@(prestamo.iPorcentaje)%;background:var(--debe)"></div></div>
+        </div>
+        <p class="nota">@(prestamo.iPorcentaje) % devuelto</p>
+
+        <div class="formulario">
+            <label class="campo"><span>Fecha del pago</span><input type="date" @bind="prestamo.dtPagoNuevo" /></label>
+            <label class="campo"><span>Importe (€)</span><input type="number" step="0.01" min="0" @bind="prestamo.decPagoNuevo" /></label>
+            <div class="botones"><button class="boton" @onclick="() => FuncionPagar(prestamo)">Añadir pago</button></div>
+        </div>
+
+        <div class="lista">
+            @foreach (PagoPrestamo pago in prestamo.lstPagos.OrderByDescending(p => p.dtFecha).ThenByDescending(p => p.iGastoId))
+            {
+                <div class="fila">
+                    <div class="dia">@(pago.bDiaExacto ? pago.dtFecha.Day.ToString() : "—")<small>@Catalogo.arrMesesCortos[pago.dtFecha.Month]</small></div>
+                    <div class="concepto"><b>@Catalogo.arrMeses[pago.dtFecha.Month] de @pago.dtFecha.Year</b></div>
+                    <div class="importe">@Catalogo.FuncionEuros(pago.decImporte)</div>
+                    <div class="acciones">
+                        <button class="boton-icono borrar" title="Borrar el pago (también de Gastos)" @onclick="() => FuncionBorrarPago(pago)"><Icono strNombre="borrar" /></button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+</div>
+
+<div class="tarjeta">
+    <h2>@(prestamoEditando.iId == 0 ? "Añadir préstamo" : "Cambiar préstamo")</h2>
+    <div class="formulario">
+        <label class="campo"><span>Qué es</span><input placeholder="Cocina, coche..." @bind="prestamoEditando.strNombre" @ref="refEditar" /></label>
+        <label class="campo"><span>A quién se lo debes</span><input placeholder="Mi madre, banco..." @bind="prestamoEditando.strAQuien" /></label>
+        <label class="campo"><span>Total (€)</span><input type="number" step="0.01" min="0" @bind="prestamoEditando.decTotal" /></label>
+        <label class="campo">
+            <span>Categoría de los pagos</span>
+            <select @bind="prestamoEditando.strCategoria">
+                @foreach (string strCategoria in Catalogo.dicCategorias.Keys.Where(c => c != Catalogo.strCategoriaInversion))
+                {
+                    <option value="@strCategoria">@strCategoria</option>
+                }
+            </select>
+        </label>
+        <div class="botones">
+            <button class="boton" @onclick="FuncionGuardar">@(prestamoEditando.iId == 0 ? "Añadir" : "Guardar")</button>
+            @if (prestamoEditando.iId != 0)
+            {
+                <button class="boton secundario" @onclick="() => prestamoEditando = new()">Cancelar</button>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // Comentario: al cambiar algo se lleva el cursor (y la vista) a su formulario.
+    private ElementReference refEditar;
+    private List<Prestamo> lstPrestamos = new();
+    private Prestamo prestamoEditando = new();
+    private int iBorrando = 0;
+    private string strAviso = "";
+
+    protected override void OnInitialized() => FuncionCargar();
+
+    private void FuncionCargar() => lstPrestamos = servicioPrestamos.FuncionObtener();
+
+    private async Task FuncionEditar(Prestamo prestamo)
+    {
+        strAviso = "";
+        prestamoEditando = new Prestamo
+        {
+            iId = prestamo.iId, strNombre = prestamo.strNombre, strAQuien = prestamo.strAQuien,
+            decTotal = prestamo.decTotal, strCategoria = prestamo.strCategoria,
+        };
+        await refEditar.FocusAsync();
+    }
+
+    private void FuncionGuardar()
+    {
+        if (string.IsNullOrWhiteSpace(prestamoEditando.strNombre) || prestamoEditando.decTotal <= 0)
+        {
+            strAviso = "Pon qué es el préstamo y un total mayor que cero.";
+            return;
+        }
+        servicioPrestamos.FuncionGuardar(prestamoEditando);
+        strAviso = $"Guardado: {prestamoEditando.strNombre}.";
+        prestamoEditando = new();
+        FuncionCargar();
+    }
+
+    private void FuncionBorrar(Prestamo prestamo)
+    {
+        servicioPrestamos.FuncionBorrar(prestamo.iId);
+        strAviso = $"Quitado: {prestamo.strNombre}.";
+        iBorrando = 0;
+        if (prestamoEditando.iId == prestamo.iId) prestamoEditando = new();
+        FuncionCargar();
+    }
+
+    private void FuncionPagar(Prestamo prestamo)
+    {
+        if (prestamo.decPagoNuevo <= 0)
+        {
+            strAviso = "Pon un importe mayor que cero.";
+            return;
+        }
+        servicioPrestamos.FuncionPagar(prestamo, prestamo.dtPagoNuevo, prestamo.decPagoNuevo);
+        strAviso = $"Pago apuntado: {Catalogo.FuncionEuros(prestamo.decPagoNuevo)} de {prestamo.strNombre}. También está en Gastos.";
+        FuncionCargar();
+    }
+
+    private void FuncionBorrarPago(PagoPrestamo pago)
+    {
+        servicioPrestamos.FuncionBorrarPago(pago.iGastoId);
+        strAviso = $"Borrado el pago de {Catalogo.FuncionEuros(pago.decImporte)}, también de Gastos.";
+        FuncionCargar();
+    }
+}

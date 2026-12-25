@@ -1,0 +1,157 @@
+@page "/"
+@inject ServicioGastos servicioGastos
+@inject ServicioIngresos servicioIngresos
+@inject ServicioPatrimonio servicioPatrimonio
+@inject ServicioCripto servicioCripto
+
+<PageTitle>Mis Finanzas</PageTitle>
+
+@* Comentario: Portada: el patrimonio como un terreno con sus capas. Es lo único que destaca en la página. *@
+<section class="portada">
+    <div class="portada-texto">
+        <h1>Tu patrimonio</h1>
+        <div class="portada-cifra">@Catalogo.FuncionEuros(fotoUltima?.decNeto ?? 0, false)</div>
+        <p>
+            @if (fotoHaceUnAnio != null && fotoUltima != null)
+            {
+                decimal decCambio = fotoUltima.decNeto - fotoHaceUnAnio.decNeto;
+                <span><b>@Catalogo.FuncionEuros(Math.Abs(decCambio), false) @(decCambio >= 0 ? "más" : "menos")</b> que hace un año. </span>
+                @(" ")
+            }
+            @if (fotoUltima != null)
+            {
+                <span>Cripto a precio del @fotoUltima.dtFecha.ToString("dd/MM/yyyy").</span>
+            }
+            else
+            {
+                <span>Apunta tu primera foto en <a href="patrimonio">Patrimonio</a> y aquí verás cómo crece.</span>
+            }
+        </p>
+    </div>
+    <GraficoTerreno lstFotos="lstFotosPatrimonio" />
+</section>
+
+@if (decIngresosComparables > 0)
+{
+    decimal decBase = Math.Max(decIngresosComparables, arrGastosAnio.Sum() + decInversionAnio);
+    decimal decQueda = decAhorroReal - decInversionAnio;
+    <section class="cien">
+        <h2>De cada 100 € que han entrado en @iAnio</h2>
+        <div class="cien-tira">
+            @foreach (var parte in new[] { ("sale", "gastados", arrGastosAnio.Sum(), "gastos"), ("aparta", "invertidos", decInversionAnio, "inversion"), ("tuyo", "sin gastar", decQueda, "ingresos") })
+            {
+                if (parte.Item3 <= 0) continue;
+                <a class="cien-parte tono-@parte.Item1" href="@parte.Item4" style="--parte:@((parte.Item3 / decBase * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))">
+                    <strong>@Math.Round(parte.Item3 / decIngresosComparables * 100) €</strong> @parte.Item2
+                    <span>@Catalogo.FuncionEuros(parte.Item3, false)</span>
+                </a>
+            }
+        </div>
+        <p class="nota">
+            Han entrado @Catalogo.FuncionEuros(decIngresosAnio, false) netos en @iAnio. Ahorro real: <b class="@(decAhorroReal >= 0 ? "sube" : "baja")">@Catalogo.FuncionEuros(decAhorroReal, false)</b>, contando lo invertido y solo los @iMesesConGastos meses con gastos apuntados.
+        </p>
+    </section>
+}
+
+<div class="rejilla dos">
+    <div class="tarjeta">
+        <h2>
+            Mes a mes en @iAnioGrafico@(iAnioGrafico > DateTime.Today.Year ? " (previsto)" : "")
+            <span class="pastillas">
+                @foreach (int iUnAnio in lstAnios)
+                {
+                    <button class="pastilla @(iUnAnio == iAnioGrafico ? "activa" : "")" @onclick="() => FuncionCargarGrafico(iUnAnio)">@iUnAnio</button>
+                }
+            </span>
+        </h2>
+        <GraficoBarras lstEtiquetas="@Catalogo.arrMesesCortos.Skip(1).ToList()" lstSeries="lstSeriesComparar" iAncho="720" iAlto="400" bMostrarTotales="false" bAgrupadas="true" />
+        <div class="leyenda-series">
+            @foreach (SerieGrafico serie in lstSeriesComparar)
+            {
+                <span><i style="background:@serie.strColor"></i>@serie.strNombre</span>
+            }
+        </div>
+    </div>
+    <div class="tarjeta">
+        <h2>Últimos gastos <a href="gastos">Ver todos</a></h2>
+        <div class="lista">
+            @foreach (Gasto gasto in lstUltimos)
+            {
+                <div class="fila sin-acciones">
+                    <div class="dia">@gasto.dtFecha.Day<small>@gasto.dtFecha.ToString("MMM")</small></div>
+                    <div class="concepto">
+                        <b>@gasto.strConcepto</b>
+                        <span class="etiqueta-cat"><i style="background:@Catalogo.FuncionColorCategoria(gasto.strCategoria)"></i>@gasto.strCategoria</span>
+                    </div>
+                    <div class="importe">@Catalogo.FuncionEuros(gasto.decImporte)</div>
+                </div>
+            }
+            @if (lstUltimos.Count == 0)
+            {
+                <div class="vacio">Todavía no hay gastos. <a href="gastos#apuntar">Apunta el primero</a>.</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private int iAnio = DateTime.Today.Year;
+    // Comentario: año del gráfico de barras; lo de arriba es siempre del año actual.
+    private int iAnioGrafico = DateTime.Today.Year;
+    private List<int> lstAnios = new();
+    private FotoPatrimonio? fotoUltima;
+    private decimal decIngresosAnio;
+    private decimal decInversionAnio;
+    private decimal[] arrGastosAnio = new decimal[12];
+    // Comentario: sólo cuentan los ingresos de los meses que tienen gastos; si no, el ahorro saldría inflado.
+    private decimal decIngresosComparables;
+    private int iMesesConGastos => arrGastosAnio.Count(t => t > 0);
+    private decimal decAhorroReal => decIngresosComparables - arrGastosAnio.Sum();
+    private List<SerieGrafico> lstSeriesComparar = new();
+    // Comentario: las fotos que pinta la portada y la de hace un año, para decir cuánto ha cambiado.
+    private List<FotoPatrimonio> lstFotosPatrimonio = new();
+    private FotoPatrimonio? fotoHaceUnAnio;
+    private List<Gasto> lstUltimos = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        List<FotoPatrimonio> lstFotos = servicioPatrimonio.FuncionFotos().GroupBy(f => f.dtFecha).Select(g => g.Last()).ToList();
+        // Comentario: a la última foto se le ponen las criptos a precio de ahora, como punto final del gráfico.
+        if (lstFotos.Count > 0)
+        {
+            fotoUltima = ServicioCripto.FuncionPonerAlDia(lstFotos[^1], await servicioCripto.FuncionActualizarAsync());
+            if (fotoUltima.dtFecha > lstFotos[^1].dtFecha) lstFotos.Add(fotoUltima);
+        }
+        lstFotosPatrimonio = lstFotos;
+        fotoHaceUnAnio = fotoUltima == null ? null : lstFotos.LastOrDefault(f => f.dtFecha <= fotoUltima.dtFecha.AddYears(-1));
+
+        List<Ingreso> lstIngresos = servicioIngresos.FuncionObtener(iAnio);
+        decIngresosAnio = lstIngresos.Sum(i => i.decNeto);
+        List<Gasto> lstGastosAnio = servicioGastos.FuncionObtener(iAnio);
+        arrGastosAnio = servicioGastos.FuncionTotalesPorMes(iAnio);
+        decIngresosComparables = lstIngresos.Where(i => arrGastosAnio[i.iMes - 1] > 0).Sum(i => i.decNeto);
+        decInversionAnio = lstGastosAnio.Where(g => g.strCategoria == Catalogo.strCategoriaInversion).Sum(g => g.decImporte);
+
+        lstAnios = servicioIngresos.FuncionAnios().Union(servicioGastos.FuncionAnios()).OrderDescending().ToList();
+        FuncionCargarGrafico(iAnio);
+
+        lstUltimos = servicioGastos.FuncionObtener(iAnio).Concat(servicioGastos.FuncionObtener(iAnio - 1))
+            .Where(g => g.strCategoria != Catalogo.strCategoriaInversion)
+            .OrderByDescending(g => g.dtFecha).ThenByDescending(g => g.iId).Take(7).ToList();
+    }
+
+    // Comentario: ingresos, gastos (sin lo invertido) e inversión de cada mes del año elegido.
+    private void FuncionCargarGrafico(int iUnAnio)
+    {
+        iAnioGrafico = iUnAnio;
+        List<Ingreso> lstIngresos = servicioIngresos.FuncionObtener(iUnAnio);
+        List<Gasto> lstMovimientos = servicioGastos.FuncionObtener(iUnAnio);
+        List<decimal?> FuncionPorMes(Func<int, decimal> funcionTotal) => Enumerable.Range(1, 12).Select(m => (decimal?)funcionTotal(m)).ToList();
+        lstSeriesComparar = new()
+        {
+            new SerieGrafico("Ingresos", "var(--entra)", FuncionPorMes(m => lstIngresos.Where(i => i.iMes == m).Sum(i => i.decNeto))),
+            new SerieGrafico("Gastos", "var(--sale)", FuncionPorMes(m => lstMovimientos.Where(g => g.dtFecha.Month == m && g.strCategoria != Catalogo.strCategoriaInversion).Sum(g => g.decImporte))),
+            new SerieGrafico("Inversión", "var(--aparta)", FuncionPorMes(m => lstMovimientos.Where(g => g.dtFecha.Month == m && g.strCategoria == Catalogo.strCategoriaInversion).Sum(g => g.decImporte))),
+        };
+    }
+}

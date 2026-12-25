@@ -1,0 +1,60 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ServicioExcel servicioExcel
+@inject NavigationManager navegacion
+
+@* Comentario: En el PC el menú va arriba, en el orden que sigue el dinero (entra, sale, se aparta, se queda).
+   En el móvil las páginas de diario van abajo, con el botón de apuntar en el centro, y el resto en "Más". *@
+<header class="cabecero">
+    <a class="marca" href="">Mis finanzas</a>
+    <nav class="menu @(bMenuAbierto ? "abierto" : "")" aria-label="Páginas">
+        <NavLink href="" Match="NavLinkMatch.All">Inicio</NavLink>
+        <NavLink href="ingresos">Ingresos</NavLink>
+        <NavLink href="gastos">Gastos</NavLink>
+        <NavLink href="inversion">Inversión</NavLink>
+        <NavLink href="patrimonio">Patrimonio</NavLink>
+        <NavLink href="nomina">Nómina</NavLink>
+        <NavLink href="prestamos">Préstamos</NavLink>
+        <NavLink href="casa">Casas</NavLink>
+        <a class="excel" href="excel/descargar" download title="@strUltimoExcel"><Icono strNombre="bajar" /> Excel</a>
+    </nav>
+    <a class="boton-apuntar" href="gastos#apuntar">Apuntar gasto</a>
+</header>
+
+<main class="contenido">
+    @Body
+</main>
+
+<nav class="barra-movil" aria-label="Páginas de diario">
+    <NavLink href="" Match="NavLinkMatch.All"><Icono strNombre="inicio" />Inicio</NavLink>
+    <NavLink href="gastos"><Icono strNombre="sale" />Gastos</NavLink>
+    <a class="apuntar-movil" href="gastos#apuntar"><Icono strNombre="mas" />Apuntar</a>
+    <NavLink href="ingresos"><Icono strNombre="entra" />Ingresos</NavLink>
+    <button aria-expanded="@(bMenuAbierto ? "true" : "false")" @onclick="() => bMenuAbierto = !bMenuAbierto"><Icono strNombre="menu" />Más</button>
+</nav>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Ha ocurrido un error. <a href="." class="reload">Recargar</a>
+    <span class="dismiss">✕</span>
+</div>
+
+@code {
+    private string strUltimoExcel = "";
+    // Comentario: solo en el móvil, las páginas que no caben en la barra de abajo.
+    private bool bMenuAbierto = false;
+
+    protected override void OnInitialized()
+    {
+        DateTime? dtUltimo = servicioExcel.FuncionFechaUltimoExcel();
+        strUltimoExcel = dtUltimo == null ? "Descargar todo en Excel" : $"Descargar todo en Excel. Último duplicado: {dtUltimo:dd/MM/yyyy}";
+        navegacion.LocationChanged += FuncionAlNavegar;
+    }
+
+    private void FuncionAlNavegar(object? oOrigen, LocationChangedEventArgs e)
+    {
+        bMenuAbierto = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => navegacion.LocationChanged -= FuncionAlNavegar;
+}

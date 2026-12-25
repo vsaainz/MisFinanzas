@@ -1,0 +1,597 @@
+@page "/gastos"
+@implements IDisposable
+@inject ServicioGastos servicioGastos
+@inject NavigationManager navegacion
+
+<PageTitle>Gastos · Mis Finanzas</PageTitle>
+
+<div class="gastos">
+<div class="cabecera">
+    <div>
+        <h1>@(bVerAnio ? $"Gastos de {iAnio}" : $"Gastos de {Catalogo.arrMeses[iMes].ToLower()}")</h1>
+    </div>
+    <div class="pastillas">
+        @foreach (int iUnAnio in lstAnios)
+        {
+            <button class="pastilla @(iUnAnio == iAnio ? "activa" : "")" @onclick="() => FuncionCambiarAnio(iUnAnio)">@iUnAnio</button>
+        }
+    </div>
+</div>
+
+@* Comentario: el total del periodo y, al lado, los doce meses como barras: sirven de gráfico y para cambiar de mes. *@
+<div class="gastos-resumen">
+    <div>
+        <div class="cifra destacada tono-sale">
+            <div class="numero">@Catalogo.FuncionEuros(decTotalMes)</div>
+            <div class="detalle">
+                @if (bVerAnio)
+                {
+                    <span>@lstMes.Count gastos en @arrTotalesAnio.Count(t => t > 0) meses, @Catalogo.FuncionEuros(decMediaAnio, false) de media al mes</span>
+                }
+                else if (decMediaAnio > 0)
+                {
+                    <span class="@(decTotalMes > decMediaAnio ? "baja" : "sube")">@Math.Abs(Math.Round((decTotalMes - decMediaAnio) / decMediaAnio * 100)) % @(decTotalMes > decMediaAnio ? "más" : "menos")</span>
+                    <span>que la media de @iAnio (@Catalogo.FuncionEuros(decMediaAnio, false))</span>
+                }
+            </div>
+        </div>
+        <div class="fijos-variables">
+            <span><i style="background:var(--sale)"></i>Fijos <b>@Catalogo.FuncionEuros(lstMes.Where(g => g.bFijo).Sum(g => g.decImporte))</b> <small>@lstMes.Count(g => g.bFijo) recibos</small></span>
+            <span><i style="background:var(--sale-claro)"></i>Variables <b>@Catalogo.FuncionEuros(lstMes.Where(g => !g.bFijo).Sum(g => g.decImporte))</b> <small>@lstMes.Count(g => !g.bFijo) gastos</small></span>
+        </div>
+    </div>
+    <div class="meses">
+        <div class="meses-barras">
+            @{
+                decimal decMesMayor = Math.Max(1, arrTotalesAnio.Max());
+            }
+            @for (int i = 1; i <= 12; i++)
+            {
+                int iUnMes = i;
+                decimal decTotal = arrTotalesAnio[iUnMes - 1];
+                decimal decFijo = lstSeriesAnio.Count == 0 ? 0 : lstSeriesAnio[0].lstValores[iUnMes - 1] ?? 0;
+                <button class="mes @(!bVerAnio && iUnMes == iMes ? "activo" : "") @(decTotal == 0 ? "vacio" : "")" aria-pressed="@(!bVerAnio && iUnMes == iMes ? "true" : "false")"
+                        title="@Catalogo.arrMeses[iUnMes]: @Catalogo.FuncionEuros(decTotal)" @onclick="() => FuncionCambiarMes(iUnMes)">
+                    <span class="columna">
+                        <small>@(decTotal == 0 ? "" : GraficoBarras.FuncionCorto(decTotal))</small>
+                        <span class="variable" style="height:@FuncionAlto(decTotal - decFijo, decMesMayor)"></span>
+                        <span class="fijo" style="height:@FuncionAlto(decFijo, decMesMayor)"></span>
+                    </span>
+                    @Catalogo.arrMesesCortos[iUnMes]
+                </button>
+            }
+        </div>
+        <button class="pastilla @(bVerAnio ? "activa" : "")" @onclick="FuncionVerAnio">Todo @iAnio</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(strAviso))
+{
+    <div class="aviso" role="status">@strAviso</div>
+}
+
+@* Comentario: apuntar un gasto está siempre arriba. Con Intro se guarda sin tocar el ratón.
+   Al cambiar uno de la lista, el formulario se abre en su misma fila. *@
+@if (!bEditandoEnLista)
+{
+    <section class="apuntar">
+        <h2>@(gastoEditando.iId == 0 ? "Apuntar un gasto" : "Cambiar gasto")</h2>
+        @FormularioGasto
+    </section>
+}
+
+@if (bVerAnio)
+{
+<div class="rejilla dos">
+    <div class="tarjeta">
+        <h2>Mes a mes <small>pulsa un mes para verlo por dentro</small></h2>
+        <GraficoBarras lstEtiquetas="@Catalogo.arrMesesCortos.Skip(1).ToList()" lstSeries="lstSeriesAnio" iAncho="700" iAlto="420" AlPulsar="(int i) => FuncionCambiarMes(i + 1)" />
+        <div class="leyenda-series">
+            <span><i style="background:var(--sale)"></i>Fijos</span>
+            <span><i style="background:var(--sale-claro)"></i>Variables</span>
+        </div>
+    </div>
+    <div class="tarjeta">
+        <h2>Por categoría</h2>
+        <GraficoReparto lstPuntos="lstCategorias" />
+    </div>
+</div>
+
+<div class="tarjeta">
+    <h2>Cada categoría, mes a mes</h2>
+    <div class="tabla-scroll">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Categoría</th>
+                    @for (int i = 1; i <= 12; i++)
+                    {
+                        <th>@Catalogo.arrMesesCortos[i]</th>
+                    }
+                    <th>Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (PuntoGrafico categoria in lstCategorias.OrderByDescending(c => c.decValor))
+                {
+                    <tr>
+                        <td><span class="etiqueta-cat"><i style="background:@categoria.strColor"></i>@categoria.strEtiqueta</span></td>
+                        @for (int i = 1; i <= 12; i++)
+                        {
+                            int iUnMes = i;
+                            decimal decValor = lstMes.Where(g => g.dtFecha.Month == iUnMes && g.strCategoria == categoria.strEtiqueta).Sum(g => g.decImporte);
+                            <td class="@(decValor == 0 ? "cero" : "")">@(decValor == 0 ? "—" : Catalogo.FuncionEuros(decValor, false))</td>
+                        }
+                        <td><b>@Catalogo.FuncionEuros(categoria.decValor, false)</b></td>
+                    </tr>
+                }
+                <tr class="total">
+                    <td>Total</td>
+                    @for (int i = 0; i < 12; i++)
+                    {
+                        <td>@Catalogo.FuncionEuros(arrTotalesAnio[i], false)</td>
+                    }
+                    <td>@Catalogo.FuncionEuros(decTotalMes, false)</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+}
+else
+{
+<div class="rejilla dos">
+    <div>
+        <div class="tarjeta">
+            <h2>Día a día <small>pulsa un día para ver solo sus gastos</small></h2>
+            <GraficoBarras lstEtiquetas="lstEtiquetasDias" lstSeries="lstSeriesDias" iAncho="700" iAlto="220" bMostrarTotales="false"
+                           iSeleccionado="@(iDiaFiltro - 1)" AlPulsar="FuncionPulsarDia" />
+            @if (lstMes.Any(g => !g.bDiaExacto))
+            {
+                <p class="nota">Los gastos sin día apuntado salen en el día 1.</p>
+            }
+
+            <h2 class="segundo">
+                <span>
+                    Movimientos
+                    @if (iDiaFiltro > 0) { <button class="pastilla activa" title="Quitar el filtro" @onclick="() => iDiaFiltro = 0">Día @iDiaFiltro <Icono strNombre="quitar" /></button> }
+                    @if (!string.IsNullOrEmpty(strCategoriaFiltro)) { <button class="pastilla activa" title="Quitar el filtro" @onclick="() => strCategoriaFiltro = string.Empty">@strCategoriaFiltro <Icono strNombre="quitar" /></button> }
+                </span>
+                <small>@lstFiltrados.Count gastos, @Catalogo.FuncionEuros(lstFiltrados.Sum(g => g.decImporte))</small>
+            </h2>
+            @if (lstFiltrados.Count == 0)
+            {
+                <div class="vacio">No hay gastos apuntados aquí todavía.</div>
+            }
+            <div class="lista">
+                @foreach (Gasto gasto in lstFiltrados.OrderByDescending(g => g.dtFecha).ThenByDescending(g => g.decImporte))
+                {
+                    @if (gastoEditando.iId == gasto.iId)
+                    {
+                        @* Comentario: clave distinta a la de la fila normal; con la misma, Blazor las mezcla y pierde la clase. *@
+                        <div class="fila-editando" @key="@($"editando-{gasto.iId}")">@FormularioGasto</div>
+                        continue;
+                    }
+                    <div class="fila" @key="gasto.iId">
+                        <div class="dia">@(gasto.bDiaExacto ? gasto.dtFecha.Day.ToString() : "—")<small>@gasto.dtFecha.ToString("ddd")</small></div>
+                        <div class="concepto">
+                            <b>@gasto.strConcepto</b>
+                            <span class="etiqueta-cat"><i style="background:@Catalogo.FuncionColorCategoria(gasto.strCategoria)"></i>@gasto.strCategoria</span>
+                            @if (gasto.bFijo) { <span class="marca-fijo">fijo</span> }
+                        </div>
+                        <div class="importe">@Catalogo.FuncionEuros(gasto.decImporte)</div>
+                        <div class="acciones">
+                            <button class="boton-icono" title="Cambiar @gasto.strConcepto" @onclick="() => FuncionEditar(gasto)"><Icono strNombre="cambiar" /></button>
+                            <button class="boton-icono borrar" title="Borrar @gasto.strConcepto" @onclick="() => FuncionBorrar(gasto)"><Icono strNombre="borrar" /></button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    <div>
+        <div class="tarjeta">
+            <h2>Por categoría <small>pulsa una para filtrar</small></h2>
+            <GraficoReparto lstPuntos="lstCategorias" strSeleccionado="@strCategoriaFiltro" AlPulsar="FuncionPulsarCategoria" />
+        </div>
+        <div class="tarjeta">
+        <h2>Recibos fijos <small>@FuncionPorcentajeFijos() % de lo gastado</small></h2>
+        @if (lstFijos.Count == 0)
+        {
+            <div class="vacio">Este mes no tiene gastos fijos. Puedes copiar los del mes anterior.</div>
+        }
+        @if (!string.IsNullOrEmpty(strAvisoFijos))
+        {
+            <div class="aviso" role="status">
+                @strAvisoFijos
+                @if (lstPasados.Count > 0)
+                {
+                    <button class="boton peligro" @onclick="FuncionQuitarPasados">Quitarlos</button>
+                }
+            </div>
+        }
+        <div class="barras-h">
+            @foreach (Gasto gasto in lstFijos)
+            {
+                decimal decDiferencia = FuncionCambioFijo(gasto);
+                <div class="barra-h">
+                    <div class="texto">
+                        <span>@gasto.strConcepto <small>@gasto.strCategoria@(gasto.dtFijoHasta == null ? "" : $" · hasta el {gasto.dtFijoHasta:dd/MM/yyyy}")</small></span>
+                        <span class="cantidad">
+                            @if (decDiferencia != 0)
+                            {
+                                <small class="@(decDiferencia > 0 ? "baja" : "sube")" title="Frente al mes anterior">@(decDiferencia > 0 ? "▲" : "▼") @Catalogo.FuncionEuros(Math.Abs(decDiferencia))</small>
+                            }
+                            <b>@Catalogo.FuncionEuros(gasto.decImporte)</b>
+                            <button class="boton-icono" title="Cambiar este gasto fijo" @onclick="() => FuncionEditarFijo(gasto)"><Icono strNombre="cambiar" /></button>
+                        </span>
+                    </div>
+                    <div class="pista"><div class="relleno" style="width:@((int)(gasto.decImporte / lstFijos[0].decImporte * 100))%;background:@Catalogo.FuncionColorCategoria(gasto.strCategoria)"></div></div>
+                    @if (fijoEditando?.iId == gasto.iId)
+                    {
+                        <div class="formulario">
+                            <label class="campo"><span>Concepto</span><input @bind="fijoEditando.strConcepto" /></label>
+                            <label class="campo"><span>Importe (€)</span><input type="number" step="0.01" min="0" @bind="fijoEditando.decImporte" /></label>
+                            <label class="campo">
+                                <span>Categoría</span>
+                                <select @bind="fijoEditando.strCategoria">
+                                    @foreach (string strCategoria in Catalogo.dicCategorias.Keys.Where(c => c != Catalogo.strCategoriaInversion))
+                                    {
+                                        <option value="@strCategoria">@strCategoria</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="campo"><span>Fecha</span><input type="date" @bind="fijoEditando.dtFecha" /></label>
+                            <label class="campo"><span>Fecha límite (opcional)</span><input type="date" @bind="fijoEditando.dtFijoHasta" /></label>
+                            <div class="botones">
+                                <button class="boton" @onclick="FuncionGuardarFijo">Guardar</button>
+                                <button class="boton secundario" @onclick="() => fijoEditando = null">Cancelar</button>
+                            </div>
+                        </div>
+                        <p class="nota">El importe cambia solo en este mes. La fecha límite vale para todos: después de ella ya no se copia.</p>
+                    }
+                </div>
+            }
+        </div>
+        <button class="boton secundario" title="Copia los gastos fijos del mes anterior a este mes" @onclick="FuncionCopiarFijos">Copiar los del mes anterior</button>
+        </div>
+    </div>
+</div>
+}
+
+<div class="tarjeta">
+    <h2>Año a año <small>sin contar lo que apartas en <a href="inversion">Inversión</a></small></h2>
+    <div class="barras-h">
+        @for (int i = lstTotalesAnios.Count - 1; i >= 0; i--)
+        {
+            var anio = lstTotalesAnios[i];
+            <button class="barra-h" @onclick="() => FuncionVerTotalAnio(anio.iAnio)">
+                <span class="texto">
+                    <span><b>@anio.iAnio</b> <small>@(anio.iMeses < 12 ? $"solo {anio.iMeses} meses apuntados" : $"{Catalogo.FuncionEuros(anio.decTotal / 12, false)} al mes")</small></span>
+                    <span class="cantidad">
+                        @* Comentario: solo se comparan años con los 12 meses apuntados. *@
+                        @if (i > 0 && anio.iMeses == 12 && lstTotalesAnios[i - 1].iMeses == 12)
+                        {
+                            decimal decCambio = Math.Round((anio.decTotal - lstTotalesAnios[i - 1].decTotal) / lstTotalesAnios[i - 1].decTotal * 100);
+                            <small class="@(decCambio > 0 ? "baja" : "sube")" title="Frente a @(anio.iAnio - 1)">@(decCambio > 0 ? "▲" : "▼") @Math.Abs(decCambio)%</small>
+                        }
+                        <b>@Catalogo.FuncionEuros(anio.decTotal)</b>
+                    </span>
+                </span>
+                <span class="pista"><span class="relleno" style="width:@((int)(anio.decTotal / lstTotalesAnios.Max(a => a.decTotal) * 100))%;background:@(anio.iAnio == iAnio ? "var(--sale)" : "var(--sale-claro)")"></span></span>
+            </button>
+        }
+    </div>
+</div>
+</div>
+
+@code {
+    // Comentario: caja del importe, para dejar el cursor puesto al venir del botón "Apuntar gasto".
+    private ElementReference refImporte;
+    private bool bPonerCursor;
+
+    // Comentario: el gasto que se cambia está a la vista en la lista (si no, su formulario sale arriba).
+    private bool bEditandoEnLista => !bVerAnio && gastoEditando.iId != 0 && lstFiltrados.Any(g => g.iId == gastoEditando.iId);
+
+    // Comentario: los campos de un gasto, los mismos para apuntarlo arriba y para cambiarlo en su fila.
+    private RenderFragment FormularioGasto => __builder =>
+    {
+        <form class="formulario gasto" @onsubmit="FuncionGuardar">
+            <label class="campo importe">
+                <span>Importe (€)</span>
+                <input id="apuntar" type="number" inputmode="decimal" step="0.01" min="0" onfocus="this.select()" @bind="gastoEditando.decImporte" @ref="refImporte" />
+            </label>
+            <label class="campo concepto">
+                <span>Concepto</span>
+                <input list="conceptos" placeholder="Supermercado, gasolina..." autocomplete="off" @bind="gastoEditando.strConcepto" @bind:after="FuncionSugerirCategoria" />
+            </label>
+            <datalist id="conceptos">
+                @foreach (string strConcepto in dicConceptos.Keys.Take(300))
+                {
+                    <option value="@strConcepto" />
+                }
+            </datalist>
+            <label class="campo">
+                <span>Categoría</span>
+                <select @bind="gastoEditando.strCategoria">
+                    @foreach (string strCategoria in Catalogo.dicCategorias.Keys.Where(c => c != Catalogo.strCategoriaInversion))
+                    {
+                        <option value="@strCategoria">@strCategoria</option>
+                    }
+                </select>
+            </label>
+            <label class="campo">
+                <span>Fecha</span>
+                <input type="date" @bind="gastoEditando.dtFecha" />
+            </label>
+            <label class="check"><input type="checkbox" @bind="gastoEditando.bFijo" /> Es fijo</label>
+            <div class="botones">
+                <button type="submit" class="boton">@(gastoEditando.iId == 0 ? "Apuntar" : "Guardar")</button>
+                @if (gastoEditando.iId != 0)
+                {
+                    <button type="button" class="boton secundario" @onclick="FuncionNuevo">Cancelar</button>
+                }
+            </div>
+        </form>
+    };
+
+    private static string FuncionAlto(decimal decValor, decimal decMayor) =>
+        (Math.Max(0, decValor) / decMayor * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+    private void FuncionAlNavegar(object? oOrigen, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (!e.Location.EndsWith("#apuntar")) return;
+        bPonerCursor = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool bPrimera)
+    {
+        if (!bPrimera && !bPonerCursor) return;
+        if (bPrimera && !navegacion.Uri.EndsWith("#apuntar")) return;
+        bPonerCursor = false;
+        // Comentario: un momento de espera porque Blazor, al cambiar de página, lleva el cursor al título.
+        await Task.Delay(120);
+        if (!bEditandoEnLista) await refImporte.FocusAsync();
+    }
+
+    public void Dispose() => navegacion.LocationChanged -= FuncionAlNavegar;
+
+    private List<int> lstAnios = new();
+    private int iAnio = DateTime.Today.Year;
+    private int iMes = DateTime.Today.Month;
+    private bool bMesElegido = false;
+    // Comentario: true = se ve el año entero; false = un mes.
+    private bool bVerAnio = false;
+    private int iDiaFiltro = 0;
+    private string strCategoriaFiltro = "";
+    private string strAviso = "";
+
+    // Comentario: gastos del mes (o del año entero si bVerAnio), sin ahorro ni inversión.
+    private List<Gasto> lstMes = new();
+    private List<Gasto> lstMesAnterior = new();
+    private List<Gasto> lstFijos => lstMes.Where(g => g.bFijo).OrderByDescending(g => g.decImporte).ToList();
+    private decimal[] arrTotalesAnio = new decimal[12];
+    private List<(int iAnio, decimal decTotal, int iMeses)> lstTotalesAnios = new();
+    private Dictionary<string, string> dicConceptos = new();
+    private Gasto gastoEditando = new();
+    // Comentario: gasto fijo que se está cambiando en su zona (nulo = ninguno).
+    private Gasto? fijoEditando;
+    private string strConceptoFijo = "";
+    private string strAvisoFijos = "";
+    // Comentario: apuntes que han quedado después de la fecha límite recién puesta.
+    private List<Gasto> lstPasados = new();
+
+    private decimal decTotalMes => lstMes.Sum(g => g.decImporte);
+    // Comentario: media de los meses del año que tienen gastos.
+    private decimal decMediaAnio => arrTotalesAnio.Count(t => t > 0) == 0 ? 0 : arrTotalesAnio.Where(t => t > 0).Average();
+
+    private List<Gasto> lstFiltrados => lstMes
+        .Where(g => iDiaFiltro == 0 || g.dtFecha.Day == iDiaFiltro)
+        .Where(g => string.IsNullOrEmpty(strCategoriaFiltro) || g.strCategoria == strCategoriaFiltro).ToList();
+
+    private List<string> lstEtiquetasDias = new();
+    private List<SerieGrafico> lstSeriesDias = new();
+    private List<PuntoGrafico> lstCategorias = new();
+    private List<SerieGrafico> lstSeriesAnio = new();
+
+    protected override void OnInitialized()
+    {
+        navegacion.LocationChanged += FuncionAlNavegar;
+        lstAnios = servicioGastos.FuncionAnios();
+        dicConceptos = servicioGastos.FuncionConceptosConocidos()
+            .Where(c => c.Value != Catalogo.strCategoriaInversion).ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
+        // Comentario: si el mes actual aún no tiene gastos se abre en el último mes que sí los tiene.
+        decimal[] arrTotales = servicioGastos.FuncionTotalesPorMes(iAnio);
+        if (arrTotales[iMes - 1] == 0 && arrTotales.Any(t => t > 0)) iMes = Array.FindLastIndex(arrTotales, t => t > 0) + 1;
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionCargar()
+    {
+        List<Gasto> lstAnio = FuncionSinInversion(servicioGastos.FuncionObtener(iAnio));
+        lstMes = bVerAnio ? lstAnio : lstAnio.Where(g => g.dtFecha.Month == iMes).ToList();
+        DateTime dtAnterior = new DateTime(iAnio, iMes, 1).AddMonths(-1);
+        lstMesAnterior = FuncionSinInversion(servicioGastos.FuncionObtener(dtAnterior.Year, dtAnterior.Month));
+        arrTotalesAnio = servicioGastos.FuncionTotalesPorMes(iAnio);
+        lstTotalesAnios = servicioGastos.FuncionTotalesPorAnio();
+
+        // Comentario: barras por día, separando fijos y variables.
+        int iDias = DateTime.DaysInMonth(iAnio, iMes);
+        lstEtiquetasDias = Enumerable.Range(1, iDias).Select(d => d.ToString()).ToList();
+        lstSeriesDias = new()
+        {
+            new SerieGrafico("Fijos", "var(--sale)", Enumerable.Range(1, iDias).Select(d => (decimal?)lstMes.Where(g => g.bFijo && g.dtFecha.Day == d).Sum(g => g.decImporte)).ToList()),
+            new SerieGrafico("Variables", "var(--sale-claro)", Enumerable.Range(1, iDias).Select(d => (decimal?)lstMes.Where(g => !g.bFijo && g.dtFecha.Day == d).Sum(g => g.decImporte)).ToList()),
+        };
+        lstCategorias = lstMes.GroupBy(g => g.strCategoria)
+            .Select(g => new PuntoGrafico(g.Key, g.Sum(x => x.decImporte), Catalogo.FuncionColorCategoria(g.Key))).ToList();
+        lstSeriesAnio = new()
+        {
+            new SerieGrafico("Fijos", "var(--sale)", Enumerable.Range(1, 12).Select(m => (decimal?)lstAnio.Where(g => g.bFijo && g.dtFecha.Month == m).Sum(g => g.decImporte)).ToList()),
+            new SerieGrafico("Variables", "var(--sale-claro)", Enumerable.Range(1, 12).Select(m => (decimal?)lstAnio.Where(g => !g.bFijo && g.dtFecha.Month == m).Sum(g => g.decImporte)).ToList()),
+        };
+    }
+
+    private static List<Gasto> FuncionSinInversion(List<Gasto> lstGastos) =>
+        lstGastos.Where(g => g.strCategoria != Catalogo.strCategoriaInversion).ToList();
+
+    private int FuncionPorcentajeFijos() => decTotalMes == 0 ? 0 : (int)Math.Round(lstFijos.Sum(g => g.decImporte) / decTotalMes * 100);
+
+    // Comentario: cuánto ha cambiado un recibo frente al mes anterior (0 si es igual o si el mes anterior no estaba).
+    private decimal FuncionCambioFijo(Gasto gasto)
+    {
+        Gasto? gastoAntes = lstMesAnterior.FirstOrDefault(g => g.bFijo && string.Equals(g.strConcepto, gasto.strConcepto, StringComparison.OrdinalIgnoreCase));
+        return gastoAntes == null ? 0 : gasto.decImporte - gastoAntes.decImporte;
+    }
+
+    private void FuncionVerTotalAnio(int iUnAnio)
+    {
+        bVerAnio = true;
+        FuncionCambiarAnio(iUnAnio);
+    }
+
+    private void FuncionVerAnio()
+    {
+        bVerAnio = true;
+        FuncionLimpiarFiltros();
+        FuncionCargar();
+    }
+
+    private void FuncionCambiarAnio(int iNuevo)
+    {
+        iAnio = iNuevo;
+        // Comentario: al cambiar de año se va al último mes con gastos (o al actual si es este año).
+        decimal[] arrTotales = servicioGastos.FuncionTotalesPorMes(iAnio);
+        iMes = Math.Max(1, Array.FindLastIndex(arrTotales, t => t > 0) + 1);
+        bMesElegido = iAnio != DateTime.Today.Year;
+        FuncionLimpiarFiltros();
+        FuncionCargar();
+        if (gastoEditando.iId == 0) FuncionNuevo();
+    }
+
+    private void FuncionCambiarMes(int iNuevo)
+    {
+        iMes = iNuevo;
+        bVerAnio = false;
+        bMesElegido = true;
+        FuncionLimpiarFiltros();
+        FuncionCargar();
+        if (gastoEditando.iId == 0) FuncionNuevo();
+    }
+
+    private void FuncionLimpiarFiltros()
+    {
+        iDiaFiltro = 0;
+        strCategoriaFiltro = "";
+        strAviso = "";
+        strAvisoFijos = "";
+        fijoEditando = null;
+        lstPasados = new();
+    }
+
+    private void FuncionEditarFijo(Gasto gasto)
+    {
+        strAvisoFijos = "";
+        lstPasados = new();
+        if (fijoEditando?.iId == gasto.iId) { fijoEditando = null; return; }
+        strConceptoFijo = gasto.strConcepto;
+        fijoEditando = new Gasto
+        {
+            iId = gasto.iId, dtFecha = gasto.dtFecha, strConcepto = gasto.strConcepto, decImporte = gasto.decImporte,
+            strCategoria = gasto.strCategoria, bFijo = true, dtFijoHasta = gasto.dtFijoHasta,
+        };
+    }
+
+    private void FuncionGuardarFijo()
+    {
+        if (fijoEditando == null) return;
+        if (string.IsNullOrWhiteSpace(fijoEditando.strConcepto) || fijoEditando.decImporte <= 0)
+        {
+            strAvisoFijos = "Pon un concepto y un importe mayor que cero.";
+            return;
+        }
+        // Comentario: el límite se pone con el nombre de antes, que es el que tienen los demás meses.
+        servicioGastos.FuncionPonerLimite(strConceptoFijo, fijoEditando.dtFijoHasta);
+        servicioGastos.FuncionGuardar(fijoEditando);
+        lstPasados = fijoEditando.dtFijoHasta is DateTime dtHasta
+            ? servicioGastos.FuncionPasadosDeLimite(strConceptoFijo, dtHasta) : new();
+        strAvisoFijos = lstPasados.Count == 0 ? $"Guardado: {fijoEditando.strConcepto}."
+            : $"Guardado. {strConceptoFijo} sigue apuntado después de la fecha límite: {string.Join(", ", lstPasados.Select(g => $"{Catalogo.arrMeses[g.dtFecha.Month].ToLower()} de {g.dtFecha.Year}"))}.";
+        fijoEditando = null;
+        FuncionCargar();
+    }
+
+    private void FuncionQuitarPasados()
+    {
+        foreach (Gasto gasto in lstPasados) servicioGastos.FuncionBorrar(gasto.iId);
+        strAvisoFijos = $"Quitados {lstPasados.Count} apuntes.";
+        lstPasados = new();
+        FuncionCargar();
+    }
+
+    private void FuncionPulsarDia(int iIndice) => iDiaFiltro = iDiaFiltro == iIndice + 1 ? 0 : iIndice + 1;
+    private void FuncionPulsarCategoria(string strCategoria) => strCategoriaFiltro = strCategoriaFiltro == strCategoria ? "" : strCategoria;
+
+    // Comentario: un gasto nuevo sale con la fecha de hoy si se está viendo el mes actual, o el día 1 del mes que se ve.
+    private void FuncionNuevo()
+    {
+        DateTime dtHoy = DateTime.Today;
+        // Comentario: si no se ha elegido otro mes a mano, lo normal es apuntar un gasto de hoy.
+        DateTime dtFecha = !bMesElegido || dtHoy.Year == iAnio && dtHoy.Month == iMes ? dtHoy : new DateTime(iAnio, iMes, 1);
+        gastoEditando = new Gasto { dtFecha = dtFecha, strCategoria = "Comida y salir" };
+    }
+
+    private void FuncionSugerirCategoria()
+    {
+        if (gastoEditando.iId == 0 && dicConceptos.TryGetValue(gastoEditando.strConcepto.Trim(), out string? strCategoria))
+            gastoEditando.strCategoria = strCategoria;
+    }
+
+    private void FuncionEditar(Gasto gasto)
+    {
+        gastoEditando = new Gasto
+        {
+            iId = gasto.iId, dtFecha = gasto.dtFecha, strConcepto = gasto.strConcepto, decImporte = gasto.decImporte,
+            strCategoria = gasto.strCategoria, bFijo = gasto.bFijo,
+        };
+        strAviso = "";
+    }
+
+    private void FuncionGuardar()
+    {
+        if (string.IsNullOrWhiteSpace(gastoEditando.strConcepto) || gastoEditando.decImporte <= 0)
+        {
+            strAviso = "Pon un concepto y un importe mayor que cero.";
+            return;
+        }
+        bool bNuevo = gastoEditando.iId == 0;
+        servicioGastos.FuncionGuardar(gastoEditando);
+        strAviso = bNuevo ? $"Añadido: {gastoEditando.strConcepto} ({Catalogo.FuncionEuros(gastoEditando.decImporte)})" : "Gasto cambiado.";
+        // Comentario: si la fecha es de otro mes, se salta a ese mes para verlo.
+        if (gastoEditando.dtFecha.Year != iAnio || gastoEditando.dtFecha.Month != iMes)
+        {
+            iAnio = gastoEditando.dtFecha.Year;
+            iMes = gastoEditando.dtFecha.Month;
+            lstAnios = servicioGastos.FuncionAnios();
+        }
+        dicConceptos[gastoEditando.strConcepto.Trim()] = gastoEditando.strCategoria;
+        FuncionCargar();
+        FuncionNuevo();
+    }
+
+    private void FuncionBorrar(Gasto gasto)
+    {
+        servicioGastos.FuncionBorrar(gasto.iId);
+        strAviso = $"Borrado: {gasto.strConcepto}";
+        FuncionCargar();
+    }
+
+    private void FuncionCopiarFijos()
+    {
+        int iCopiados = servicioGastos.FuncionCopiarFijosMesAnterior(iAnio, iMes, false);
+        strAviso = iCopiados == 0 ? "Ya estaban todos los fijos del mes anterior." : $"Copiados {iCopiados} gastos fijos del mes anterior.";
+        FuncionCargar();
+    }
+}

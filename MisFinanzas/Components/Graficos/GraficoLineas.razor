@@ -1,0 +1,175 @@
+@* Comentario: Gráfico de líneas en SVG para la evolución del patrimonio.
+   La serie con bRellenar = true lleva su área pintada debajo. Pasando el ratón se ve el valor.
+   Se dibuja dos veces, ancho y estrecho, y el CSS enseña el que toca: así la letra se lee también en el móvil. *@
+@using MisFinanzas.Modelos
+
+<div class="marco-grafico">
+@foreach (int iUnAncho in new[] { iAncho, iAnchoEstrecho })
+{
+    iAnchoActual = iUnAncho;
+<svg class="grafico @(iUnAncho == iAnchoEstrecho ? "estrecho" : "ancho")" viewBox="0 0 @iAnchoActual @iAltoActual" role="img" aria-label="@string.Join(", ", lstSeries.Select(s => s.strNombre))" @onmouseleave="() => bEncima = false">
+    @for (int i = 0; i <= iGuias; i++)
+    {
+        decimal decGuia = decMinimo + (decMaximo - decMinimo) * i / iGuias;
+        double dY = FuncionY(decGuia);
+        <line x1="@iIzquierda" x2="@(iAnchoActual - 10)" y1="@F(dY)" y2="@F(dY)" class="guia @(decGuia == 0 ? "cero" : "")" />
+        <g><text x="@(iIzquierda - 8)" y="@F(dY + 4)" text-anchor="end" class="eje">@GraficoBarras.FuncionGuia(decGuia)</text></g>
+    }
+
+    @foreach (SerieGrafico serie in lstSeries)
+    {
+        List<(double dX, double dY)> lstPuntos = FuncionPuntos(serie);
+        if (lstPuntos.Count == 0) continue;
+        string strLinea = string.Join(" ", lstPuntos.Select((p, i) => (i == 0 ? "M" : "L") + F(p.dX) + "," + F(p.dY)));
+        if (serie.bRellenar)
+        {
+            double dSuelo = FuncionY(Math.Max(decMinimo, 0));
+            string strArea = strLinea + $" L{F(lstPuntos[^1].dX)},{F(dSuelo)} L{F(lstPuntos[0].dX)},{F(dSuelo)} Z";
+            <path d="@strArea" style="fill:@serie.strColor" class="area" />
+        }
+        <path d="@strLinea" fill="none" style="stroke:@serie.strColor" stroke-width="@(serie.bRellenar ? 3 : 2)" stroke-linejoin="round" stroke-linecap="round" />
+    }
+
+    @* Zonas para pasar el ratón: una por fecha, con todos los valores *@
+    @for (int iIndice = 0; iIndice < lstEtiquetas.Count; iIndice++)
+    {
+        int iCopia = iIndice;
+        double dX = FuncionX(iIndice);
+        double dMedio = lstEtiquetas.Count <= 1 ? iAnchoActual : (iAnchoActual - iIzquierda - 10) / (double)(lstEtiquetas.Count - 1);
+        <g class="punto @(iMarcado == iIndice ? "marcado" : "")" @onmouseover="() => { iMarcado = iCopia; bEncima = true; }" @onclick="() => iMarcado = iCopia">
+            <rect x="@F(dX - dMedio / 2)" y="0" width="@F(dMedio)" height="@iAltoActual" fill="transparent" />
+            <line x1="@F(dX)" x2="@F(dX)" y1="@iArriba" y2="@F(iAltoActual - 28)" class="cursor" />
+            @foreach (SerieGrafico serie in lstSeries)
+            {
+                decimal? decValor = iIndice < serie.lstValores.Count ? serie.lstValores[iIndice] : null;
+                if (decValor == null) continue;
+                <circle cx="@F(dX)" cy="@F(FuncionY(decValor.Value))" r="4.5" style="fill:@serie.strColor" class="circulo" />
+            }
+        </g>
+        @if (FuncionMostrarEtiqueta(iIndice))
+        {
+            <g><text x="@F(dX)" y="@(iAltoActual - 8)" text-anchor="middle" class="eje">@lstEtiquetas[iIndice]</text></g>
+        }
+    }
+
+    @* Comentario: recuadro con la fecha y la cantidad junto al punto por el que pasa el ratón. *@
+    @if (bRecuadro && bEncima && iMarcado >= 0 && iMarcado < lstEtiquetas.Count)
+    {
+        List<SerieGrafico> lstConValor = lstSeries.Where(s => iMarcado < s.lstValores.Count && s.lstValores[iMarcado] != null).ToList();
+        if (lstConValor.Count > 0)
+        {
+            const int iAnchoCaja = 132;
+            int iAltoCaja = 28 + 20 * lstConValor.Count;
+            double dPunto = FuncionX(iMarcado);
+            double dCajaX = dPunto + 14 + iAnchoCaja > iAnchoActual ? dPunto - 14 - iAnchoCaja : dPunto + 14;
+            double dCajaY = Math.Clamp(FuncionY(lstConValor.Max(s => s.lstValores[iMarcado]!.Value)) - iAltoCaja / 2.0, 4, iAltoActual - 32 - iAltoCaja);
+            <g class="recuadro">
+                <rect x="@F(dCajaX)" y="@F(dCajaY)" width="@iAnchoCaja" height="@iAltoCaja" rx="8" />
+                <text x="@F(dCajaX + 12)" y="@F(dCajaY + 19)" class="fecha">@lstEtiquetasLargas.ElementAtOrDefault(iMarcado)</text>
+                @for (int i = 0; i < lstConValor.Count; i++)
+                {
+                    <g><text x="@F(dCajaX + 12)" y="@F(dCajaY + 39 + 20 * i)" class="valor">@Catalogo.FuncionEuros(lstConValor[i].lstValores[iMarcado]!.Value)</text></g>
+                }
+            </g>
+        }
+    }
+</svg>
+}
+</div>
+
+@if (iMarcado >= 0 && iMarcado < lstEtiquetas.Count)
+{
+    <div class="leyenda-marcada">
+        <strong>@lstEtiquetasLargas.ElementAtOrDefault(iMarcado)</strong>
+        @foreach (SerieGrafico serie in lstSeries)
+        {
+            decimal? decValor = iMarcado < serie.lstValores.Count ? serie.lstValores[iMarcado] : null;
+            if (decValor == null) continue;
+            <span><i style="background:@serie.strColor"></i>@serie.strNombre <b>@Catalogo.FuncionEuros(decValor.Value, false)</b></span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public List<string> lstEtiquetas { get; set; } = new();
+    [Parameter] public List<string> lstEtiquetasLargas { get; set; } = new();
+    [Parameter] public List<SerieGrafico> lstSeries { get; set; } = new();
+    // Comentario: ancho del dibujo; en tarjetas estrechas se pone menos para que la letra no salga pequeña.
+    [Parameter] public int iAncho { get; set; } = 800;
+    [Parameter] public int iAlto { get; set; } = 300;
+    // Comentario: la escala no empieza en cero, sino cerca del valor más bajo, para que se vean bien los cambios.
+    [Parameter] public bool bAjustarEscala { get; set; }
+
+    // Comentario: enseña un recuadro con la cantidad al pasar el ratón.
+    [Parameter] public bool bRecuadro { get; set; }
+
+    private int iMarcado = -1;
+    private bool bEncima;
+    private const int iAnchoEstrecho = 340;
+    // Comentario: ancho que se está dibujando en cada pasada.
+    private int iAnchoActual = 800;
+    private int iAltoActual => iAnchoActual == iAnchoEstrecho ? Math.Min(iAlto, 240) : iAlto;
+    private const int iIzquierda = 40;
+    // Comentario: con la escala ajustada son cuatro tramos redondos; si no, con el mínimo, la mitad y el máximo basta.
+    private int iGuias => bAjustarEscala ? 4 : 2;
+    private const int iArriba = 16;
+
+    protected override void OnParametersSet()
+    {
+        // Comentario: al cambiar los datos se marca el último punto (el más reciente).
+        iMarcado = lstEtiquetas.Count - 1;
+    }
+
+    private IEnumerable<decimal> lstTodos => lstSeries.SelectMany(s => s.lstValores).Where(v => v != null).Select(v => v!.Value);
+    private decimal decMaximo => bAjustarEscala ? FuncionEscalaAjustada().decMaximo : GraficoBarras.FuncionRedondearArriba(lstTodos.DefaultIfEmpty(0).Max());
+    private decimal decMinimo
+    {
+        get
+        {
+            if (bAjustarEscala) return FuncionEscalaAjustada().decMinimo;
+            decimal decMin = lstTodos.DefaultIfEmpty(0).Min();
+            return decMin >= 0 ? 0 : -GraficoBarras.FuncionRedondearArriba(-decMin);
+        }
+    }
+
+    // Comentario: cuatro tramos iguales de un número redondo que cubran del valor más bajo al más alto.
+    private (decimal decMinimo, decimal decMaximo) FuncionEscalaAjustada()
+    {
+        decimal decBajo = lstTodos.DefaultIfEmpty(0).Min();
+        decimal decAlto = lstTodos.DefaultIfEmpty(0).Max();
+        for (decimal decBase = 1; ; decBase *= 10)
+            foreach (decimal decTramo in new[] { decBase, decBase * 2, decBase * 5 })
+            {
+                decimal decSuelo = Math.Floor(decBajo / decTramo) * decTramo;
+                if (decSuelo + decTramo * 4 >= decAlto) return (decSuelo, decSuelo + decTramo * 4);
+            }
+    }
+
+    private double FuncionX(int iIndice) => lstEtiquetas.Count <= 1
+        ? (iAnchoActual + iIzquierda) / 2.0
+        : iIzquierda + (iAnchoActual - iIzquierda - 10) * iIndice / (double)(lstEtiquetas.Count - 1);
+
+    private double FuncionY(decimal decValor)
+    {
+        double dAltoUtil = iAltoActual - iArriba - 30;
+        decimal decRango = decMaximo - decMinimo;
+        if (decRango == 0) return iArriba + dAltoUtil;
+        return iArriba + dAltoUtil - (double)((decValor - decMinimo) / decRango) * dAltoUtil;
+    }
+
+    private List<(double, double)> FuncionPuntos(SerieGrafico serie)
+    {
+        List<(double, double)> lstPuntos = new();
+        for (int i = 0; i < serie.lstValores.Count && i < lstEtiquetas.Count; i++)
+            if (serie.lstValores[i] != null) lstPuntos.Add((FuncionX(i), FuncionY(serie.lstValores[i]!.Value)));
+        return lstPuntos;
+    }
+
+    private bool FuncionMostrarEtiqueta(int iIndice)
+    {
+        int iCada = Math.Max(1, (int)Math.Ceiling(lstEtiquetas.Count / (iAnchoActual == iAnchoEstrecho ? 4.0 : 8.0)));
+        return iIndice % iCada == 0 || iIndice == lstEtiquetas.Count - 1 && lstEtiquetas.Count % iCada > iCada / 2;
+    }
+
+    private static string F(double dValor) => dValor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

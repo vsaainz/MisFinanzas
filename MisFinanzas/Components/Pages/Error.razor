@@ -1,0 +1,30 @@
+@page "/Error"
+@using System.Diagnostics
+
+<PageTitle>Error · Mis Finanzas</PageTitle>
+
+<div class="cabecera">
+    <div>
+        <h1>Algo ha fallado</h1>
+        <p>No se ha podido enseñar la página. Mira si la base de datos está arrancada y <a href="">vuelve al inicio</a>.</p>
+        @if (ShowRequestId)
+        {
+            <p class="nota">Código del error: @RequestId</p>
+        }
+    </div>
+</div>
+
+@code{
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    [PersistentState]
+    public string? RequestId { get; set; }
+
+    private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+
+    protected override void OnInitialized()
+    {
+        RequestId ??= Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+    }
+}
